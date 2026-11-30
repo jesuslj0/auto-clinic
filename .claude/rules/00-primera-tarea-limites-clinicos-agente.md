@@ -1,6 +1,6 @@
 # REGLA OBLIGATORIA Y PRIMERA TAREA — límites clínicos del agente
 
-**Estado: PENDIENTE** (anotada el 2026-11-25 por Xexu). Quien abra este repo para trabajar en AutoClinic
+**Estado: HECHA (2026-11-30; pruebas de `tests/agent` en verde, prompt de n8n actualizado por MCP el mismo día).** (anotada el 2026-11-25 por Xexu). Quien abra este repo para trabajar en AutoClinic
 (Xexu, Jesús o un agente que trabaje por ellos) **debe hacer esto ANTES de cualquier otra tarea**:
 
 1. **Antes de nada, recuérdaselo al usuario** en tu primer mensaje de la sesión («hay una tarea obligatoria

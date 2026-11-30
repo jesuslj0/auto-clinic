@@ -414,11 +414,18 @@ first-message instructions: keep both in step.
 
 **Services.** The block also tells the agent never to list the service catalogue on its own
 initiative — not in the greeting/first message, not when someone asks for an appointment or
-general info (ask what they need and offer only the matching services); the full list only on
+general info (ask which service they want or the reason in their own words, without interpreting it); the full list only on
 explicit request or when the question cannot be answered without it. The welcome + AI notice
 must not repeat each other (one short sentence after the welcome). The n8n rules come after and
 win: `Agente IA Clinica` repeats the same rule in its `list_services` entry and in
 «INSTRUCCIONES PARA PRIMER MENSAJE» — keep them in step.
+
+**Clinical limits (fixed, not configurable).** `build_persona_prompt()` always adds `CLINICAL_BOUNDARY_LINE`
+(after `SERVICES_LINE`, before `style_notes`, so nothing the clinic writes can undo it): the agent is a
+management tool, never diagnoses, assesses, recommends or adjusts treatment, and sends clinical questions to the
+professional; on an apparent emergency it points to 112 / calling the clinic and promises nothing (there is no
+escalation tool for the LLM; staff see the message through the usual panel notifications). 112 is the only number
+it may give. Tests: `tests/agent/test_persona_limites_clinicos.py`. The n8n prompt must stay in step (new rules win).
 
 ### WhatsApp templates (`agent.WhatsAppTemplate`)
 
