@@ -455,6 +455,17 @@ orquestador. El `phone` lo fija n8n con el del remitente real, no el LLM. Reglas
 - El plazo corre en tiempo real, **sin mirar el horario de la clínica** (pendiente). Tampoco se manda ningún mensaje
   automático al paciente si nadie atiende (decisión pendiente).
 - Hilos de prueba (`is_test`) no avisan. Tests: `tests/agent/test_handoff.py`.
+- **En n8n (`WA-Inbound-Orchestrator`, no vive en este repo):** (1) tool `pedir_humano` (`toolHttpRequest`, conectada a
+  `Agente IA Clinica`): el `phone` lo pone el nodo con el del remitente real; el modelo solo da `reason` y
+  `professional_name`. (2) Red de seguridad determinista entre `Restaurar Contexto Mensaje` y `Es Mensaje Texto?`:
+  `¿Es Urgencia?` y `¿Pide Hablar con Persona?` (IF con regex) → `Pedir Atención Humana (Urgencia|Petición)` →
+  `Restaurar Contexto Atención Humana` (un HTTP deja `$json` con la respuesta de la API: hay que restaurar el contexto).
+  La regex de urgencia es **conservadora a propósito** («cita urgente» o «servicio de urgencias» no deben pausar al
+  agente); el resto lo valora el LLM. El `professional_name` se extrae del texto tras «hablar con»: Django solo lo
+  resuelve si reconoce a una persona sin ambigüedad. No pasa por el chat de pruebas del panel. (3) El prompt del agente
+  lleva el bloque `ATENCION HUMANA` y el de URGENCIAS apunta a la tool; si el regex ya avisó, el contexto trae
+  `handoff_requested` y el agente no vuelve a llamarla. Esta instancia de n8n rechaza el nodo Switch 3.5 con operador
+  regex (error «reading 'execute'»): se usan IF 2.3 encadenados.
 
 ### WhatsApp templates (`agent.WhatsAppTemplate`)
 
