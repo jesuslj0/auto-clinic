@@ -408,3 +408,16 @@ def test_sin_facturar_lleva_a_los_procedimientos_pendientes(client, admin_user, 
     assert f'href="{href}"' in html
     listed = client.get(href.replace('&amp;', '&')).content.decode()
     assert reverse('clinical:procedure-detail', args=[procedure_a.pk]) in listed
+
+
+@pytest.mark.django_db
+def test_la_fila_de_cada_paciente_lleva_a_sus_procedimientos_sin_facturar(client, admin_user, procedure_a, patient_a):
+    """La lista «Sin facturar» por paciente va a sus procedimientos pendientes, no al alta de factura."""
+    client.force_login(admin_user)
+    html = client.get(reverse('core:dashboard')).content.decode()
+    href = (reverse('clinical:procedure-list')
+            + f'?cobro=pendiente&amp;desde=&amp;hasta=&amp;paciente={patient_a.pk}')
+    assert f'href="{href}"' in html
+    assert reverse('billing:invoice-create') + f'?patient={patient_a.pk}' not in html
+    listed = client.get(href.replace('&amp;', '&')).content.decode()
+    assert reverse('clinical:procedure-detail', args=[procedure_a.pk]) in listed
