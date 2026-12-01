@@ -16,6 +16,12 @@ confirmado no se edita; se reabre (queda en `ChangeLog` quién y cuándo).
 No es capa clínica, pero un albarán de ortopedia puede llevar el nombre del paciente
 para el que se hizo el producto: las líneas y las observaciones van como `sensitive`
 en la auditoría, el archivo vive en el bucket privado y solo se sirve con URL firmada.
+
+Pedidos (fase C2): la clínica pide (`PurchaseOrder`), el proveedor entrega con un
+albarán (`PurchaseDocument` de tipo albarán, `order` apunta al pedido) y luego
+factura uno o varios albaranes (`invoice` del albarán apunta a la factura). Los
+enlaces los propone el OCR (números de pedido y de albarán citados en el documento)
+y los confirma la persona en la revisión.
 """
 from django.conf import settings
 from django.db import models
@@ -135,6 +141,23 @@ class PurchaseDocument(SoftDeleteModel, TimeStampedModel):
     # -- Pago ---------------------------------------------------------------
     paid_on = models.DateField('Pagado el', null=True, blank=True)
 
+    # -- Pedido, albarán, factura (C2) ----------------------------------------
+    # PROTECT en los dos: pedidos y documentos solo se borran lógicamente, y si
+    # alguien lo intentara de verdad no debe vaciar enlaces contables en silencio.
+    order = models.ForeignKey(
+        'purchases.PurchaseOrder', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='documents', verbose_name='Pedido',
+    )
+    # Solo en albaranes: la factura que los cubre.
+    invoice = models.ForeignKey(
+        'self', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='delivery_notes', verbose_name='Factura',
+    )
+    # Lo que el documento cita, tal y como lo leyó el OCR. Solo sirve para proponer
+    # enlaces en la revisión; lo que vale son `order` e `invoice`.
+    order_reference = models.CharField('Pedido citado', max_length=60, blank=True)
+    referenced_delivery_notes = models.JSONField(default=list, blank=True)
+
     # -- La lectura automática -----------------------------------------------
     confidence = models.JSONField(default=dict, blank=True)
     confidence_global = models.FloatField(null=True, blank=True)
@@ -217,9 +240,39 @@ class PurchaseDocument(SoftDeleteModel, TimeStampedModel):
             return 'overdue'
         return 'due'
 
+    @property
+    def is_delivery_note(self) -> bool:
+        return self.kind == self.Kind.DELIVERY_NOTE
+
+    @property
+    def is_invoice_like(self) -> bool:
+        return self.kind in (self.Kind.INVOICE, self.Kind.CREDIT_NOTE)
+
+    @property
+    def links_to_order(self) -> bool:
+        """Albaranes y facturas pueden venir de un pedido; tickets y presupuestos no."""
+        return self.is_delivery_note or self.is_invoice_like
+
     def can_be_deleted(self) -> bool:
         # Un documento confirmado es un gasto anotado: primero se reabre.
         return not self.is_confirmed
+
+    def delete(self, using=None, keep_parents=False):
+        """Borrado lógico que suelta los enlaces: una factura borrada no puede seguir
+        «cubriendo» albaranes, y un albarán borrado no cuenta como entrega del pedido.
+        Uno a uno con `save()`, nunca `update()`: el cambio queda auditado."""
+        if not self.can_be_deleted():
+            from core.managers import ProtectedRecordError
+
+            raise ProtectedRecordError(f'{self} está confirmado: primero hay que reabrirlo.')
+        for note in self.delivery_notes.all():
+            note.invoice = None
+            note.save(update_fields=['invoice', 'updated_at'])
+        if self.invoice_id or self.order_id:
+            self.invoice = None
+            self.order = None
+            self.save(update_fields=['invoice', 'order', 'updated_at'])
+        super().delete(using=using, keep_parents=keep_parents)
 
 
 class ExtractionRun(TimeStampedModel):
@@ -262,3 +315,122 @@ class ExtractionRun(TimeStampedModel):
 
     def __str__(self):
         return f'{self.model} · {self.get_status_display()}'
+
+
+class PurchaseOrderSequence(models.Model):
+    """Contador de pedidos por clínica y año. Infraestructura: no se audita.
+
+    Un pedido no es un documento fiscal: un hueco en la serie (un borrador que se
+    descarta) no importa. El contador solo evita números repetidos.
+    """
+
+    clinic = models.ForeignKey('core.Clinic', on_delete=models.CASCADE, related_name='+')
+    year = models.PositiveIntegerField()
+    last_value = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        unique_together = ('clinic', 'year')
+        verbose_name = 'serie de pedidos'
+        verbose_name_plural = 'series de pedidos'
+
+
+class PurchaseOrder(SoftDeleteModel, TimeStampedModel):
+    """Lo que la clínica pide a un proveedor.
+
+    Ciclo: `draft` (se compone, se edita) → `sent` (se ha mandado; ya no se edita)
+    → `partial` (llegó algún albarán) → `received`. `cancelled` desde borrador o
+    enviado. El paso a `partial` es automático al confirmar un albarán enlazado; el
+    de `received` lo decide una persona («Recibido completo») o el albarán, si así
+    se marca, porque solo ella sabe si falta algo.
+    """
+
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Borrador'
+        SENT = 'sent', 'Enviado'
+        PARTIAL = 'partial', 'Recibido en parte'
+        RECEIVED = 'received', 'Recibido'
+        CANCELLED = 'cancelled', 'Cancelado'
+
+    #: Pedidos a los que todavía puede llegar un albarán.
+    OPEN_STATUSES = (Status.SENT, Status.PARTIAL)
+
+    clinic = models.ForeignKey('core.Clinic', on_delete=models.CASCADE, related_name='purchase_orders')
+    supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name='orders', verbose_name='Proveedor')
+    number = models.CharField('Número', max_length=20)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT, db_index=True)
+    order_date = models.DateField('Fecha del pedido')
+    expected_date = models.DateField('Entrega prevista', null=True, blank=True)
+    notes = models.TextField('Notas para el proveedor', blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    received_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.DO_NOTHING, db_constraint=False,
+        null=True, blank=True, related_name='+',
+    )
+
+    class Meta(SoftDeleteModel.Meta):
+        abstract = False
+        ordering = ['-order_date', '-pk']
+        verbose_name = 'pedido'
+        verbose_name_plural = 'pedidos'
+        constraints = [
+            models.UniqueConstraint(fields=['clinic', 'number'], name='purchases_order_unique_number'),
+        ]
+
+    def __str__(self):
+        return f'Pedido {self.number}'
+
+    @property
+    def is_editable(self) -> bool:
+        return self.status == self.Status.DRAFT
+
+    @property
+    def is_open(self) -> bool:
+        return self.status in self.OPEN_STATUSES
+
+    @property
+    def estimated_total(self):
+        """Suma de cantidad × precio de las líneas con precio. Orientativo: el que vale
+        es el de la factura."""
+        from decimal import Decimal
+
+        total = Decimal('0.00')
+        for line in self.lines.all():
+            if line.unit_price is not None:
+                total += line.quantity * line.unit_price
+        return total.quantize(Decimal('0.01'))
+
+    def can_be_deleted(self) -> bool:
+        # Un pedido enviado ya existe para el proveedor: se cancela, no se borra.
+        return self.status == self.Status.DRAFT
+
+
+class PurchaseOrderLine(TimeStampedModel):
+    """Una línea del pedido. Se edita mientras el pedido es borrador."""
+
+    order = models.ForeignKey(PurchaseOrder, on_delete=models.CASCADE, related_name='lines')
+    position = models.PositiveSmallIntegerField(default=1)
+    description = models.CharField('Producto', max_length=255)
+    reference = models.CharField('Referencia', max_length=60, blank=True)
+    quantity = models.DecimalField('Cantidad', max_digits=10, decimal_places=2)
+    unit_price = models.DecimalField('Precio unidad', max_digits=10, decimal_places=2, null=True, blank=True)
+
+    class Meta:
+        ordering = ['position', 'pk']
+        verbose_name = 'línea de pedido'
+        verbose_name_plural = 'líneas de pedido'
+        constraints = [
+            models.CheckConstraint(condition=Q(quantity__gt=0), name='purchases_order_line_quantity_positive'),
+        ]
+
+    def __str__(self):
+        return self.description
+
+    @property
+    def amount(self):
+        from decimal import Decimal
+
+        if self.unit_price is None:
+            return None
+        return (self.quantity * self.unit_price).quantize(Decimal('0.01'))

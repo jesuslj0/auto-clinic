@@ -26,6 +26,8 @@ def make_result(**over) -> ExtractionResult:
         tax_lines=[TaxLine(kind='vat', rate='21', base='100.00', amount='21.00')],
         total_amount='121.00',
         iban=None,
+        order_reference=None,
+        delivery_note_references=[],
         lines=[
             Line(description='Fieltro adhesivo', quantity='2', unit_price='30.00', tax_rate='21', amount='60.00', page=1),
             Line(description='Bisturí desechable', quantity='4', unit_price='10.00', tax_rate='21', amount='40.00', page=1),
@@ -80,10 +82,13 @@ def fake_response(parsed=None, stop_reason='end_turn', model='claude-haiku-5-5')
     return SimpleNamespace(parsed_output=parsed, stop_reason=stop_reason, usage=usage, model=model, _request_id='req_1')
 
 
-def pdf_bytes(pages=1) -> bytes:
+def pdf_bytes(pages=1, tag=None) -> bytes:
+    """PDF en blanco; `tag` cambia el contenido (y el SHA-256) sin cambiar las páginas."""
     writer = PdfWriter()
     for _ in range(pages):
         writer.add_blank_page(width=595, height=842)
+    if tag is not None:
+        writer.add_metadata({'/Title': str(tag)})
     buf = io.BytesIO()
     writer.write(buf)
     return buf.getvalue()

@@ -1,0 +1,6 @@
+{% comment %}Las tres partes de Compras. `current`: documents | orders | suppliers.{% endcomment %}
+<nav class="flex gap-1 overflow-x-auto border-b border-line" aria-label="Compras">
+    <a href="{% url 'purchases:document-list' %}" class="-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold transition {% if current == 'documents' %}border-brand-600 text-brand-fg{% else %}border-transparent text-content-subtle hover:text-content{% endif %}" {% if current == 'documents' %}aria-current="page"{% endif %}>Documentos</a>
+    <a href="{% url 'purchases:order-list' %}" class="-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold transition {% if current == 'orders' %}border-brand-600 text-brand-fg{% else %}border-transparent text-content-subtle hover:text-content{% endif %}" {% if current == 'orders' %}aria-current="page"{% endif %}>Pedidos</a>
+    <a href="{% url 'purchases:supplier-list' %}" class="-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold transition {% if current == 'suppliers' %}border-brand-600 text-brand-fg{% else %}border-transparent text-content-subtle hover:text-content{% endif %}" {% if current == 'suppliers' %}aria-current="page"{% endif %}>Proveedores</a>
+</nav>

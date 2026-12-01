@@ -9,7 +9,7 @@ class PurchasesConfig(AppConfig):
     def ready(self):
         from audit import registry
 
-        from purchases.models import PurchaseDocument, Supplier
+        from purchases.models import PurchaseDocument, PurchaseOrder, PurchaseOrderLine, Supplier
 
         # No es capa clínica, pero son documentos contables y un albarán de
         # ortopedia puede llevar el nombre del paciente para el que se hizo el
@@ -22,4 +22,7 @@ class PurchasesConfig(AppConfig):
             exclude=['confidence', 'issues'],
         )
         registry.register(Supplier, sensitive=['notes'])
-        # `ExtractionRun` NO se audita: es infraestructura (modelo, tokens, coste).
+        # Pedidos: una línea puede ser «plantillas a medida para la Sra. X».
+        registry.register(PurchaseOrder, sensitive=['notes'])
+        registry.register(PurchaseOrderLine, sensitive=['description'])
+        # `ExtractionRun` y `PurchaseOrderSequence` NO se auditan: son infraestructura.

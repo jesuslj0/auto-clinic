@@ -1,0 +1,133 @@
+{% extends 'base.html' %}
+{% load patient_extras purchase_extras %}
+{% comment %}
+Un pedido: qué se pidió, a quién, y qué ha llegado (albaranes) y se ha facturado.
+Enviar no sale del servidor: se imprime o se abre el correo de quien lo manda con el
+pedido escrito, y después se marca como enviado.
+{% endcomment %}
+
+{% block title %}{{ order }} · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
+{% block page_heading %}{{ order }}{% endblock %}
+{% block page_subheading %}<p class="hidden truncate text-sm text-content-subtle sm:block">{{ order.supplier.name }}</p>{% endblock %}
+
+{% block page_actions %}
+<a href="{% url 'purchases:order-list' %}" class="btn-secondary max-sm:px-3" aria-label="Volver a pedidos">
+    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
+    <span class="hidden sm:inline">Volver</span>
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-5xl space-y-5" x-data="{ modal: null }" @keydown.escape.window="modal = null">
+    <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+            <div>
+                <span class="inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold {{ order.status|order_status_badge }}">{{ order.get_status_display }}</span>
+                <p class="mt-3 text-sm text-content-muted">
+                    Pedido el {{ order.order_date|date:"j M Y" }}
+                    {% if order.expected_date %} · entrega prevista el {{ order.expected_date|date:"j M Y" }}{% endif %}
+                    {% if order.sent_at %} · enviado el {{ order.sent_at|date:"j M Y" }}{% endif %}
+                    {% if order.received_at %} · recibido el {{ order.received_at|date:"j M Y" }}{% endif %}
+                </p>
+                {% if order.notes %}<p class="mt-2 whitespace-pre-line text-sm text-content-subtle">{{ order.notes }}</p>{% endif %}
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <a href="{% url 'purchases:order-print' order.pk %}" target="_blank" rel="noopener" class="btn-secondary">Imprimir / PDF</a>
+                {% if order.is_editable %}
+                <a href="{% url 'purchases:order-update' order.pk %}" class="btn-secondary">Editar</a>
+                {% if mailto %}<a href="{{ mailto }}" class="btn-secondary">Escribir al proveedor</a>{% endif %}
+                <form method="post" action="{% url 'purchases:order-action' order.pk 'enviado' %}">{% csrf_token %}
+                    <button type="submit" class="btn-primary">Marcar como enviado</button>
+                </form>
+                {% elif order.is_open %}
+                <form method="post" action="{% url 'purchases:order-action' order.pk 'recibido' %}">{% csrf_token %}
+                    <button type="submit" class="btn-primary">Recibido completo</button>
+                </form>
+                {% elif order.status == 'received' %}
+                <form method="post" action="{% url 'purchases:order-action' order.pk 'reabrir' %}">{% csrf_token %}
+                    <button type="submit" class="btn-secondary">Falta algo: reabrir</button>
+                </form>
+                {% endif %}
+                {% if order.status == 'draft' or order.status == 'sent' %}
+                <button type="button" class="btn-secondary text-danger" @click="modal = 'cancel'">{% if order.status == 'draft' %}Descartar{% else %}Cancelar pedido{% endif %}</button>
+                {% endif %}
+            </div>
+        </div>
+        {% if order.is_editable and not order.supplier.email %}
+        <p class="mt-4 text-xs text-content-faint">El proveedor no tiene email: <a href="{% url 'purchases:supplier-update' order.supplier.pk %}" class="font-semibold text-brand-fg hover:underline">añádelo</a> para escribirle desde aquí con el pedido ya redactado.</p>
+        {% endif %}
+    </section>
+
+    <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6">
+        <h2 class="text-sm font-semibold text-content">Líneas</h2>
+        <div class="mt-3 overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="text-left text-xs text-content-subtle"><tr><th class="py-1 font-medium">Producto</th><th class="py-1 font-medium">Referencia</th><th class="py-1 text-right font-medium">Cantidad</th><th class="py-1 text-right font-medium">Precio</th><th class="py-1 text-right font-medium">Importe</th></tr></thead>
+                <tbody class="divide-y divide-line">
+                {% for line in lines %}
+                <tr>
+                    <td class="py-2 pr-3 text-content">{{ line.description }}</td>
+                    <td class="py-2 pr-3 text-content-subtle">{{ line.reference|default:"" }}</td>
+                    <td class="py-2 text-right text-content">{{ line.quantity|qty }}</td>
+                    <td class="py-2 text-right text-content">{% if line.unit_price is not None %}{{ line.unit_price|euros }}{% endif %}</td>
+                    <td class="py-2 text-right text-content">{% if line.amount is not None %}{{ line.amount|euros }}{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="py-4 text-center text-content-subtle">Sin líneas todavía.</td></tr>
+                {% endfor %}
+                </tbody>
+                {% if lines %}
+                <tfoot><tr><td colspan="4" class="pt-3 text-right text-xs text-content-subtle">Total estimado (sin impuestos)</td><td class="pt-3 text-right font-semibold text-content">{{ order.estimated_total|euros }}</td></tr></tfoot>
+                {% endif %}
+            </table>
+        </div>
+    </section>
+
+    <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6">
+        <h2 class="text-sm font-semibold text-content">Entregas y facturas</h2>
+        {% if delivery_notes or invoices %}
+        <ul class="mt-3 divide-y divide-line">
+            {% for doc in delivery_notes %}
+            <li class="flex items-center justify-between gap-3 py-2.5 text-sm">
+                <a href="{% url 'purchases:document-detail' doc.pk %}" class="font-semibold text-content hover:text-brand-fg">Albarán {{ doc.document_number|default:doc.pk }}</a>
+                <span class="text-content-subtle">
+                    {% if doc.issue_date %}{{ doc.issue_date|date:"j M Y" }} · {% endif %}{{ doc.get_status_display }}
+                    {% if doc.invoice %} · facturado en <a href="{% url 'purchases:document-detail' doc.invoice.pk %}" class="font-semibold text-brand-fg hover:underline">{{ doc.invoice }}</a>{% elif doc.is_confirmed %} · <span class="text-warning">sin factura</span>{% endif %}
+                </span>
+            </li>
+            {% endfor %}
+            {% for doc in invoices %}
+            <li class="flex items-center justify-between gap-3 py-2.5 text-sm">
+                <a href="{% url 'purchases:document-detail' doc.pk %}" class="font-semibold text-content hover:text-brand-fg">{{ doc }}</a>
+                <span class="text-content-subtle">{% if doc.issue_date %}{{ doc.issue_date|date:"j M Y" }} · {% endif %}{{ doc.get_status_display }}{% if doc.total_amount is not None %} · {{ doc.total_amount|euros }}{% endif %}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="mt-2 text-sm text-content-subtle">Todavía no ha llegado nada. Cuando llegue el albarán, súbelo en <a href="{% url 'purchases:document-list' %}" class="font-semibold text-brand-fg hover:underline">Documentos</a>: si cita el número {{ order.number }}, se enlazará solo.</p>
+        {% endif %}
+    </section>
+
+    {% if order.status == 'draft' or order.status == 'sent' %}
+    <div x-show="modal === 'cancel'" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" @click.self="modal = null">
+        <div class="w-full max-w-md rounded-3xl bg-surface p-6 shadow-soft ring-1 ring-line" role="dialog" aria-modal="true" aria-labelledby="cancel-title">
+            {% if order.status == 'draft' %}
+            <h2 id="cancel-title" class="text-base font-semibold text-content">¿Descartar este borrador?</h2>
+            <p class="mt-2 text-sm text-content-subtle">No se ha enviado a nadie. Deja de aparecer en la lista.</p>
+            <form method="post" action="{% url 'purchases:order-action' order.pk 'eliminar' %}" class="mt-5 flex justify-end gap-2">{% csrf_token %}
+                <button type="button" class="btn-secondary" @click="modal = null">Volver</button>
+                <button type="submit" class="btn-danger">Descartar</button>
+            </form>
+            {% else %}
+            <h2 id="cancel-title" class="text-base font-semibold text-content">¿Cancelar el pedido?</h2>
+            <p class="mt-2 text-sm text-content-subtle">Avisa al proveedor por tu cuenta: desde aquí no se le manda nada.</p>
+            <form method="post" action="{% url 'purchases:order-action' order.pk 'cancelar' %}" class="mt-5 flex justify-end gap-2">{% csrf_token %}
+                <button type="button" class="btn-secondary" @click="modal = null">Volver</button>
+                <button type="submit" class="btn-danger">Cancelar pedido</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

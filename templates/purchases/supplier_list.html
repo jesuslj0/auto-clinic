@@ -6,10 +6,6 @@
 {% block page_subheading %}<p class="hidden truncate text-sm text-content-subtle sm:block">Se dan de alta solos al confirmar su primer documento</p>{% endblock %}
 
 {% block page_actions %}
-<a href="{% url 'purchases:document-list' %}" class="btn-secondary max-sm:px-3" aria-label="Volver a compras">
-    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
-    <span class="hidden sm:inline">Compras</span>
-</a>
 <a href="{% url 'purchases:supplier-create' %}" class="btn-primary max-sm:px-3">
     <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
     <span class="hidden sm:inline">Nuevo proveedor</span>
@@ -18,6 +14,7 @@
 
 {% block content %}
 <div class="space-y-5">
+    {% include 'purchases/_tabs.html' with current='suppliers' %}
     <form method="get" class="flex gap-2 sm:max-w-md">
         <input type="search" name="q" value="{{ q }}" placeholder="Nombre o NIF"
                class="min-w-0 flex-1 rounded-xl border border-line-strong bg-surface px-4 py-2 text-sm text-content placeholder-content-faint shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500">
@@ -41,6 +38,7 @@
                     <span class="block font-semibold text-content">{{ supplier.confirmed_total|euros }}</span>
                     <span class="block text-xs text-content-subtle">{{ supplier.documents_count }} documento{{ supplier.documents_count|pluralize }}</span>
                 </a>
+                <a href="{% url 'purchases:order-create' %}?supplier={{ supplier.pk }}" class="btn-secondary px-3 py-2" aria-label="Nuevo pedido a {{ supplier.name }}">Pedir</a>
                 <a href="{% url 'purchases:supplier-update' supplier.pk %}" class="btn-secondary px-3 py-2" aria-label="Editar {{ supplier.name }}">Editar</a>
             </div>
         </li>

@@ -4,8 +4,10 @@ Deliberadamente simple (importes como texto, sin restricciones numéricas) para 
 sea compatible con la salida estructurada de la API. La conversión a `Decimal` y a
 fechas, y la validación real, se hacen en `normalize.py` y en `purchases/validation.py`.
 
-Mismo esquema que facturia más `due_date` (vencimiento): aquí sirve para saber qué
-hay pendiente de pagar.
+Mismo esquema que facturia más:
+- `due_date` (vencimiento): para saber qué hay pendiente de pagar;
+- `order_reference` y `delivery_note_references`: el pedido y los albaranes que el
+  documento cita, para proponer los enlaces pedido → albarán → factura.
 """
 from typing import Literal
 
@@ -59,6 +61,8 @@ class ExtractionResult(BaseModel):
     tax_lines: list[TaxLine]
     total_amount: str | None
     iban: str | None
+    order_reference: str | None
+    delivery_note_references: list[str]
     lines: list[Line]
     confidence: Confidence
     notes: str | None

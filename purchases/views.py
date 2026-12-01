@@ -8,7 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q, Sum
-from django.http import HttpResponseRedirect
+from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -20,8 +20,17 @@ from audit.mixins import log_access
 from audit.models import AccessLog
 from core.managers import ProtectedRecordError
 from purchases.extraction.preprocess import PreprocessError
-from purchases.forms import ReviewForm, SupplierForm, UploadForm
-from purchases.models import PurchaseDocument, Supplier
+from purchases.forms import OrderForm, OrderLineFormSet, ReviewForm, SupplierForm, UploadForm
+from purchases.models import PurchaseDocument, PurchaseOrder, Supplier
+from purchases.orders import (
+    LinkError,
+    cancel_order,
+    mark_received,
+    mark_sent,
+    order_mail_body,
+    reopen_reception,
+    save_order,
+)
 from purchases.services import (
     DuplicateDocument,
     DuplicateUpload,
@@ -94,6 +103,8 @@ class DocumentListView(ClinicMemberMixin, ListView):
         kind = self.request.GET.get('kind')
         if kind in PurchaseDocument.Kind.values:
             qs = qs.filter(kind=kind)
+        if self.request.GET.get('uninvoiced'):
+            qs = qs.filter(kind=PurchaseDocument.Kind.DELIVERY_NOTE, invoice__isnull=True)
         if self.get_tab() == 'pending':
             return qs.order_by('created_at', 'pk')   # lo más antiguo primero: es una cola
         return qs.order_by('-issue_date', '-created_at', '-pk')
@@ -111,6 +122,10 @@ class DocumentListView(ClinicMemberMixin, ListView):
             status=PurchaseDocument.Status.CONFIRMED, kind__in=PurchaseDocument.EXPENSE_KINDS,
             paid_on__isnull=True,
         ).aggregate(count=Count('pk'), total=Sum('total_amount'))
+        uninvoiced = base.filter(
+            kind=PurchaseDocument.Kind.DELIVERY_NOTE, status=PurchaseDocument.Status.CONFIRMED,
+            invoice__isnull=True,
+        ).count()
         supplier_id = self.request.GET.get('supplier')
         query = self.request.GET.copy()
         query.pop('fragment', None)
@@ -128,6 +143,8 @@ class DocumentListView(ClinicMemberMixin, ListView):
                 if supplier_id and supplier_id.isdigit() else None
             ),
             'unpaid': unpaid,
+            'uninvoiced_count': uninvoiced,
+            'uninvoiced': bool(self.request.GET.get('uninvoiced')),
             'has_pending': any(doc.is_pending for doc in context['documents']),
             'upload_form': UploadForm(),
         })
@@ -186,6 +203,7 @@ class DocumentDetailView(ClinicMemberMixin, View):
             'issues_by_field': _issues_by_field(doc.issues),
             'field_confidence': _field_confidence(doc),
             'runs': doc.extraction_runs.all()[:5],
+            'delivery_notes': doc.delivery_notes.all() if doc.is_invoice_like else [],
         }, status=status)
 
     def get(self, request, pk):
@@ -206,14 +224,20 @@ class DocumentDetailView(ClinicMemberMixin, View):
         if not form.is_valid():
             return self.render_page(request, doc, form, status=400)
         doc = form.save(commit=False)
+        links = form.links()
         try:
             if confirming:
-                confirm_document(doc, request.user)
+                confirm_document(
+                    doc, request.user, links, order_complete=form.cleaned_data.get('order_complete', False),
+                )
                 messages.success(request, f'{doc} confirmado.')
                 return redirect(_next_pending_url(doc) or reverse('purchases:document-list'))
-            save_review(doc)
+            save_review(doc, links)
         except DuplicateDocument as exc:
             form.add_error('document_number', str(exc))
+            return self.render_page(request, doc, form, status=400)
+        except LinkError as exc:
+            form.add_error(None, str(exc))
             return self.render_page(request, doc, form, status=400)
         except InvalidState as exc:
             messages.error(request, str(exc))
@@ -381,3 +405,165 @@ class SupplierDeleteView(ClinicMemberMixin, View):
         supplier.delete()
         messages.success(request, f'{supplier} dado de baja.')
         return redirect('purchases:supplier-list')
+
+
+# ---------------------------------------------------------------------------
+# Pedidos
+# ---------------------------------------------------------------------------
+
+ORDER_TABS = {
+    'open': ('En curso', Q(status__in=[
+        PurchaseOrder.Status.DRAFT, PurchaseOrder.Status.SENT, PurchaseOrder.Status.PARTIAL,
+    ])),
+    'received': ('Recibidos', Q(status=PurchaseOrder.Status.RECEIVED)),
+    'cancelled': ('Cancelados', Q(status=PurchaseOrder.Status.CANCELLED)),
+    'all': ('Todos', Q()),
+}
+
+
+class OrderMixin(ClinicMemberMixin):
+    def get_order(self, pk):
+        return get_object_or_404(
+            PurchaseOrder.objects.select_related('supplier', 'clinic'), pk=pk, clinic=self.clinic,
+        )
+
+
+class OrderListView(OrderMixin, ListView):
+    template_name = 'purchases/order_list.html'
+    context_object_name = 'orders'
+    paginate_by = 25
+
+    def get_tab(self):
+        tab = self.request.GET.get('tab', 'open')
+        return tab if tab in ORDER_TABS else 'open'
+
+    def get_queryset(self):
+        qs = PurchaseOrder.objects.filter(clinic=self.clinic).filter(ORDER_TABS[self.get_tab()][1])
+        q = (self.request.GET.get('q') or '').strip()
+        if q:
+            qs = qs.filter(Q(number__icontains=q) | Q(supplier__name__icontains=q))
+        return qs.select_related('supplier').annotate(
+            lines_count=Count('lines', distinct=True),
+            delivery_count=Count(
+                'documents', distinct=True,
+                filter=Q(documents__kind=PurchaseDocument.Kind.DELIVERY_NOTE, documents__deleted_at__isnull=True),
+            ),
+        ).order_by('-order_date', '-pk')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        base = PurchaseOrder.objects.filter(clinic=self.clinic)
+        counts = base.aggregate(**{key: Count('pk', filter=cond) for key, (_, cond) in ORDER_TABS.items()})
+        context.update({
+            'section': self.section,
+            'tab': self.get_tab(),
+            'tabs': [(key, label, counts[key]) for key, (label, _) in ORDER_TABS.items()],
+            'q': self.request.GET.get('q', ''),
+        })
+        return context
+
+
+class OrderFormView(OrderMixin, View):
+    """Alta y edición de un pedido en borrador, con sus líneas."""
+
+    template_name = 'purchases/order_form.html'
+
+    def render_page(self, request, order, form, formset, status=200):
+        return render(request, self.template_name, {
+            'section': self.section, 'order': order, 'form': form, 'formset': formset,
+        }, status=status)
+
+    def get(self, request, pk=None):
+        order = self.get_order(pk) if pk else None
+        if order and not order.is_editable:
+            messages.error(request, 'Un pedido enviado no se edita.')
+            return redirect('purchases:order-detail', pk=order.pk)
+        initial = {}
+        supplier_id = request.GET.get('supplier')
+        if not order and supplier_id and supplier_id.isdigit():
+            initial['supplier'] = supplier_id
+        form = OrderForm(instance=order, clinic=self.clinic, initial=initial)
+        formset = OrderLineFormSet(instance=order or PurchaseOrder(), prefix='lines')
+        return self.render_page(request, order, form, formset)
+
+    def post(self, request, pk=None):
+        order = self.get_order(pk) if pk else None
+        if order and not order.is_editable:
+            messages.error(request, 'Un pedido enviado no se edita.')
+            return redirect('purchases:order-detail', pk=order.pk)
+        form = OrderForm(request.POST, instance=order, clinic=self.clinic)
+        formset = OrderLineFormSet(request.POST, instance=order or PurchaseOrder(), prefix='lines')
+        if not (form.is_valid() and formset.is_valid()):
+            return self.render_page(request, order, form, formset, status=400)
+        obj = form.save(commit=False)
+        obj.clinic = self.clinic
+        try:
+            save_order(obj, formset, user=request.user)
+        except LinkError as exc:
+            messages.error(request, str(exc))
+            return redirect('purchases:order-detail', pk=obj.pk)
+        messages.success(request, f'{obj} guardado.')
+        return redirect('purchases:order-detail', pk=obj.pk)
+
+
+class OrderDetailView(OrderMixin, View):
+    template_name = 'purchases/order_detail.html'
+
+    def get(self, request, pk):
+        from urllib.parse import quote
+
+        order = self.get_order(pk)
+        documents = order.documents.select_related('invoice').order_by('issue_date', 'pk')
+        supplier_email = order.supplier.email
+        mailto = ''
+        if supplier_email:
+            subject = f'Pedido {order.number} · {order.clinic.name}'
+            mailto = f'mailto:{supplier_email}?subject={quote(subject)}&body={quote(order_mail_body(order))}'
+        return render(request, self.template_name, {
+            'section': self.section,
+            'order': order,
+            'lines': order.lines.all(),
+            'delivery_notes': [d for d in documents if d.is_delivery_note],
+            'invoices': [d for d in documents if d.is_invoice_like],
+            'mailto': mailto,
+        })
+
+
+class OrderPrintView(OrderMixin, View):
+    """El pedido en una página para imprimir o guardar como PDF desde el navegador."""
+
+    def get(self, request, pk):
+        order = self.get_order(pk)
+        return render(request, 'purchases/order_print.html', {
+            'order': order, 'lines': order.lines.all(), 'clinic': order.clinic,
+        })
+
+
+class OrderActionView(OrderMixin, View):
+    http_method_names = ['post']
+    actions = {
+        'enviado': (mark_sent, 'Pedido marcado como enviado.'),
+        'recibido': (mark_received, 'Pedido dado por recibido.'),
+        'reabrir': (reopen_reception, 'El pedido vuelve a esperar entregas.'),
+        'cancelar': (cancel_order, 'Pedido cancelado.'),
+    }
+
+    def post(self, request, pk, action):
+        order = self.get_order(pk)
+        if action == 'eliminar':
+            if not order.can_be_deleted():
+                messages.error(request, 'Solo se elimina un pedido en borrador; si ya se envió, cancélalo.')
+                return redirect('purchases:order-detail', pk=order.pk)
+            order.delete()
+            messages.success(request, f'{order} eliminado.')
+            return redirect('purchases:order-list')
+        if action not in self.actions:
+            raise Http404
+        func, message = self.actions[action]
+        try:
+            func(order)
+        except LinkError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, message)
+        return redirect('purchases:order-detail', pk=order.pk)

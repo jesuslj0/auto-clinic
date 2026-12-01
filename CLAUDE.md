@@ -51,7 +51,7 @@ python manage.py runserver    # Uses config.settings.dev by default
 | `audit` | Append-only audit trail: `ChangeLog` (writes, via signals) and `AccessLog` (reads, instrumented per view) |
 | `clinical` | Clinical core: `MedicalHistory`, `Episode`, `Visit`, `ClinicalNote` (SOAP), `Addendum`. Immutable after signing; soft-delete only. Also versioned anamnesis: `QuestionnaireTemplate`, `TemplateVersion`, `Question`, `QuestionnaireResponse` (immutable literal snapshot) , `ClinicalAlert` (per-patient, deactivated never deleted), `Lesion` (foot-map, coded zone + normalized coords) and its follow-up: `LesionObservation` (measurements per visit) + `LesionAttachment` (photo in a private R2 bucket, signed URLs only). `PerformedProcedure` links a visit to the service catalogue with the price frozen. Versioned informed consent: `ConsentTemplate`, `ConsentVersion`, `SignedConsent` (literal `text_copy` + signature in the private bucket) |
 | `exports` | Exportación de datos: ZIP de la ficha de un paciente (con PDF) o de toda la clínica, para la copia que pide el paciente o el traspaso a otro programa. `DataExport` (estado, clave en el bucket privado, caducidad), motor en `builder.py`/`schema.py`. Ver «Exportación de datos» |
-| `purchases` | Compras: `Supplier` y `PurchaseDocument` (factura, abono, ticket, albarán, presupuesto de un proveedor). El archivo se lee solo con Claude (Haiku, Sonnet de respaldo; motor traído de facturia en `purchases/extraction/`) y queda **por revisar**: nada cuenta como gasto hasta que una persona lo confirma. `ExtractionRun` guarda modelo, tokens y coste de cada lectura. Ver «Compras y lectura automática» |
+| `purchases` | Compras: `Supplier` y `PurchaseDocument` (factura, abono, ticket, albarán, presupuesto de un proveedor) y `PurchaseOrder` (pedidos, enlazados a albaranes y facturas). El archivo se lee solo con Claude (Haiku, Sonnet de respaldo; motor traído de facturia en `purchases/extraction/`) y queda **por revisar**: nada cuenta como gasto hasta que una persona lo confirma. `ExtractionRun` guarda modelo, tokens y coste de cada lectura. Ver «Compras y lectura automática» |
 | `core.models.SoftDeleteModel` | Reusable soft-delete mixin (`deleted_at`, `objects`/`all_objects`, `can_be_deleted()`) |
 
 ### Auditing (mandatory for clinical data)
@@ -378,7 +378,7 @@ Panel map (namespace in brackets):
 | `/agente/` (`agent_settings`, admins only) | test chat at the root («Chat»), `probar/enviar/`, `personalidad/`, `plantillas/` (+ `nueva/`, `sincronizar/`, `<pk>/` with `enviar/`, `duplicar/`, `eliminar/`), `configuracion/` (Meta credentials + webhook, two forms told apart by a hidden `form` field) — views in `agent/settings_views.py` and `agent/template_views.py` |
 | `/notificaciones/` (`notifications`) | `` (listado), `contador/`, `recientes/`, `leer-todas/`, `preferencias/`, `push/suscribir/`, `push/baja/`, `<id>/abrir|leer|descartar/`; además `/sw.js` y `/manifest.webmanifest` en la raíz |
 | `/facturacion/` (`billing`) | `nueva/`, `pendientes/`, `<pk>/` (`emitir/`, `anular/`, `cobrar/`, `procedimientos/`, `eliminar/`) |
-| `/compras/` (`purchases`) | `` (bandeja: por revisar / confirmados / todos), `subir/`, `<id>/` (revisión), `<id>/archivo/`, `<id>/releer/`, `<id>/reabrir/`, `<id>/eliminar/`, `proveedores/` (+ `nuevo/`, `<id>/editar/`, `<id>/eliminar/`) |
+| `/compras/` (`purchases`) | `` (bandeja: por revisar / confirmados / todos; `?uninvoiced=1` albaranes sin factura), `subir/`, `<id>/` (revisión), `<id>/archivo/`, `<id>/releer/`, `<id>/reabrir/`, `<id>/eliminar/`, `pedidos/` (+ `nuevo/`, `<id>/`, `<id>/editar/`, `<id>/imprimir/`, `<id>/enviado|recibido|reabrir|cancelar|eliminar/`), `proveedores/` (+ `nuevo/`, `<id>/editar/`, `<id>/eliminar/`) |
 | `/exportaciones/` (`exports`, admins only) | `` (historial), `paciente/<id>/crear/` (POST), `clinica/crear/` (contraseña + 2FA), `<uuid>/descargar/` |
 | `/clinico/` (`clinical`) | `procedimientos/` (listado global) + `nuevo/`, `<id>/` (detalle), `visitas/` (listado global) + `nueva/` (elegir paciente) + `<id>/` (detalle), `adjuntos/<uuid>/`, `consentimientos/<uuid>/firma/` |
 | `/ficha/` (`intake`, **public, no session**) | `<token>/` (the patient's form), `gracias/` — views in `clinical/public_views.py` |
@@ -438,8 +438,19 @@ vez), Claude los lee y quedan **por revisar** con el archivo al lado. Reglas:
 - **Sin `ANTHROPIC_API_KEY`** todo funciona salvo la lectura: el documento queda `failed` y se rellena a mano.
 - **Coste:** `ExtractionRun.cost_usd` (estimado con `purchases/extraction/pricing.py`) por clínica, en el admin. Haiku
   cobra más por encima de 100K tokens de entrada: por eso `EXTRACTION_MAX_PAGES` (20).
-- **Pendiente (fase C2):** pedidos y albaranes enlazados a su factura (el esquema ya reconoce albaranes), edición de
-  líneas, libros registro de facturas recibidas para la gestoría.
+- **Pedidos y enlaces (`purchases/orders.py`).** `PurchaseOrder` (+ `PurchaseOrderLine`, número `PED-AAAA-NNNN` por
+  clínica): borrador (se edita) → enviado → recibido en parte → recibido, o cancelado. **El servidor no envía nada**
+  (no hay SMTP en prod): «Imprimir / PDF» es una página suelta sin terceros y «Escribir al proveedor» un `mailto:`
+  con el pedido redactado (sin precios); después se marca como enviado. Un albarán (o una factura sin albarán) apunta
+  a su pedido (`order`); una factura cubre albaranes (`invoice` del albarán, uno por factura). El OCR lee el pedido
+  y los albaranes que cita el documento (`order_reference`, `referenced_delivery_notes`, prompt `ac-v2`) y la revisión
+  los propone marcados; **los aplica la persona** al guardar o confirmar. Se comparan con `reference_key()` (sin
+  «Albarán nº», «Su pedido», separadores ni el prefijo `PED`; nunca coincidencias parciales). Solo se ofrecen pedidos
+  en curso y albaranes sin facturar **del mismo proveedor**. Confirmar un albarán pasa el pedido a «recibido en parte»
+  o, con «pedido completo», a «recibido». Aviso si los albaranes de una factura no suman su base. Borrar un documento
+  suelta sus enlaces; los cambios de enlace van con `save()` uno a uno (auditados).
+- **Pendiente (C3):** recepción por líneas (cantidades recibidas frente a pedidas), edición de líneas del documento,
+  libros registro de facturas recibidas para la gestoría.
 
 ### Agent personality (`agent.AgentProfile`)
 

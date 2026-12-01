@@ -1,0 +1,85 @@
+{% extends 'base.html' %}
+{% comment %}
+Alta y edición de un pedido en borrador. Las líneas son un formset de Django: «Añadir
+línea» clona `formset.empty_form` (prefijo `__prefix__`) y sube TOTAL_FORMS; quitar
+una línea guardada marca su DELETE, quitar una nueva la saca del DOM.
+{% endcomment %}
+
+{% block title %}{% if order %}Editar {{ order }}{% else %}Nuevo pedido{% endif %} · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
+{% block page_heading %}{% if order %}Editar {{ order }}{% else %}Nuevo pedido{% endif %}{% endblock %}
+
+{% block page_actions %}
+<a href="{% if order %}{% url 'purchases:order-detail' order.pk %}{% else %}{% url 'purchases:order-list' %}{% endif %}" class="btn-secondary max-sm:px-3" aria-label="Volver">
+    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
+    <span class="hidden sm:inline">Volver</span>
+</a>
+{% endblock %}
+
+{% block content %}
+<form method="post" novalidate class="mx-auto max-w-4xl space-y-5"
+      x-data="{
+          addLine() {
+              const total = this.$root.querySelector('[name={{ formset.prefix }}-TOTAL_FORMS]');
+              const html = this.$refs.template.innerHTML.replace(/__prefix__/g, total.value);
+              this.$refs.rows.insertAdjacentHTML('beforeend', html);
+              total.value = parseInt(total.value, 10) + 1;
+              this.$nextTick(() => this.$refs.rows.lastElementChild.querySelector('input').focus());
+          },
+          removeLine(row, saved) {
+              if (saved) { row.querySelector('[name$=-DELETE]').checked = true; row.hidden = true; }
+              else { row.remove(); }
+          }
+      }">
+    {% csrf_token %}
+
+    <section class="rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+        {% if form.non_field_errors %}
+        <div class="mx-5 mt-5 rounded-xl bg-danger-soft px-4 py-3 ring-1 ring-danger-line sm:mx-8">
+            {% for error in form.non_field_errors %}<p class="text-sm text-danger">{{ error }}</p>{% endfor %}
+        </div>
+        {% endif %}
+        <div class="grid gap-4 px-5 py-6 sm:grid-cols-3 sm:px-8">
+            {% for field in form %}
+            <div class="{% if field.name == 'supplier' %}sm:col-span-3{% elif field.name == 'notes' %}sm:col-span-3{% endif %}">
+                <label for="{{ field.id_for_label }}" class="mb-1.5 block text-sm font-medium text-content-muted">
+                    {{ field.label }}{% if not field.field.required %} <span class="font-normal text-content-faint">(opcional)</span>{% endif %}
+                </label>
+                <div class="{% if field.errors %}[&_input]:border-danger [&_select]:border-danger{% endif %}">{{ field }}</div>
+                {% if field.errors %}<p class="mt-1.5 text-xs text-danger">{{ field.errors|join:", " }}</p>{% endif %}
+                {% if field.name == 'supplier' %}
+                <p class="mt-1.5 text-xs text-content-faint">¿No está? <a href="{% url 'purchases:supplier-create' %}" class="font-semibold text-brand-fg hover:underline">Da de alta el proveedor</a> y vuelve.</p>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+        <div class="flex items-center justify-between border-b border-line px-5 py-4 sm:px-8">
+            <h2 class="text-sm font-semibold text-content">Líneas</h2>
+            <button type="button" class="btn-secondary px-3 py-2" @click="addLine()">Añadir línea</button>
+        </div>
+        {{ formset.management_form }}
+        {% if formset.non_form_errors %}
+        <div class="mx-5 mt-4 rounded-xl bg-danger-soft px-4 py-3 ring-1 ring-danger-line sm:mx-8">
+            {% for error in formset.non_form_errors %}<p class="text-sm text-danger">{{ error }}</p>{% endfor %}
+        </div>
+        {% endif %}
+        <div class="hidden grid-cols-12 gap-3 px-5 pt-4 text-xs font-medium text-content-subtle sm:grid sm:px-8">
+            <span class="col-span-5">Producto</span><span class="col-span-2">Referencia</span><span class="col-span-2">Cantidad</span><span class="col-span-2">Precio unidad</span><span></span>
+        </div>
+        <div x-ref="rows" class="space-y-3 px-5 py-4 sm:px-8">
+            {% for line in formset %}
+            {% include 'purchases/_order_line.html' with line=line saved=line.instance.pk %}
+            {% endfor %}
+        </div>
+        <template x-ref="template">
+            {% include 'purchases/_order_line.html' with line=formset.empty_form saved=None %}
+        </template>
+    </section>
+
+    <div class="flex justify-end">
+        <button type="submit" class="btn-primary">Guardar pedido</button>
+    </div>
+</form>
+{% endblock %}

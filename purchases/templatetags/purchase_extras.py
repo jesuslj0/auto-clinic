@@ -71,3 +71,33 @@ def percent(value):
         return f'{round(float(value) * 100)} %'
     except (TypeError, ValueError):
         return '—'
+
+
+_ORDER_BADGES = {
+    'draft': 'bg-muted-strong text-content-muted',
+    'sent': 'bg-info-soft text-info ring-1 ring-info-line',
+    'partial': 'bg-warning-soft text-warning ring-1 ring-warning-line',
+    'received': 'bg-success-soft text-success ring-1 ring-success-line',
+    'cancelled': 'bg-muted-strong text-content-subtle line-through',
+}
+
+
+@register.filter
+def order_status_badge(status):
+    return _ORDER_BADGES.get(status, _ORDER_BADGES['draft'])
+
+
+@register.filter
+def qty(value):
+    """Cantidad sin ceros sobrantes ni notación científica: 2.00 → 2, 10.00 → 10, 2.50 → 2,5."""
+    from decimal import Decimal, InvalidOperation
+
+    from django.utils.formats import number_format
+
+    try:
+        value = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return value
+    text = f'{value.normalize():f}'
+    decimals = len(text.split('.')[1]) if '.' in text else 0
+    return number_format(value, decimal_pos=decimals, use_l10n=True)

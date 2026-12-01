@@ -12,6 +12,15 @@ urlpatterns = [
     path('<int:pk>/releer/', views.DocumentReprocessView.as_view(), name='document-reprocess'),
     path('<int:pk>/reabrir/', views.DocumentReopenView.as_view(), name='document-reopen'),
     path('<int:pk>/eliminar/', views.DocumentDeleteView.as_view(), name='document-delete'),
+    path('pedidos/', views.OrderListView.as_view(), name='order-list'),
+    path('pedidos/nuevo/', views.OrderFormView.as_view(), name='order-create'),
+    path('pedidos/<int:pk>/', views.OrderDetailView.as_view(), name='order-detail'),
+    path('pedidos/<int:pk>/editar/', views.OrderFormView.as_view(), name='order-update'),
+    path('pedidos/<int:pk>/imprimir/', views.OrderPrintView.as_view(), name='order-print'),
+    # enviado/ recibido/ reabrir/ cancelar/ eliminar/ (todas por POST)
+    path(
+        'pedidos/<int:pk>/<slug:action>/', views.OrderActionView.as_view(), name='order-action',
+    ),
     path('proveedores/', views.SupplierListView.as_view(), name='supplier-list'),
     path('proveedores/nuevo/', views.SupplierFormView.as_view(), name='supplier-create'),
     path('proveedores/<int:pk>/editar/', views.SupplierFormView.as_view(), name='supplier-update'),

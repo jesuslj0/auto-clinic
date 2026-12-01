@@ -1,0 +1,30 @@
+{% comment %}Una línea del formset del pedido. `saved`: la línea ya existe (quitar = marcar DELETE).{% endcomment %}
+<div class="grid grid-cols-2 gap-3 rounded-2xl bg-muted p-3 sm:grid-cols-12 sm:items-start sm:bg-transparent sm:p-0" x-ref="line">
+    {{ line.id }}
+    <div class="col-span-2 sm:col-span-5">
+        <label class="sr-only" for="{{ line.description.id_for_label }}">Producto</label>
+        {{ line.description }}
+        {% if line.description.errors %}<p class="mt-1 text-xs text-danger">{{ line.description.errors|join:", " }}</p>{% endif %}
+    </div>
+    <div class="col-span-2 sm:col-span-2">
+        <label class="sr-only" for="{{ line.reference.id_for_label }}">Referencia</label>
+        {{ line.reference }}
+    </div>
+    <div class="sm:col-span-2">
+        <label class="sr-only" for="{{ line.quantity.id_for_label }}">Cantidad</label>
+        {{ line.quantity }}
+        {% if line.quantity.errors %}<p class="mt-1 text-xs text-danger">{{ line.quantity.errors|join:", " }}</p>{% endif %}
+    </div>
+    <div class="sm:col-span-2">
+        <label class="sr-only" for="{{ line.unit_price.id_for_label }}">Precio unidad</label>
+        {{ line.unit_price }}
+        {% if line.unit_price.errors %}<p class="mt-1 text-xs text-danger">{{ line.unit_price.errors|join:", " }}</p>{% endif %}
+    </div>
+    <div class="col-span-2 flex justify-end sm:col-span-1">
+        <span class="hidden">{{ line.DELETE }}</span>
+        <button type="button" class="icon-btn-ghost" aria-label="Quitar línea"
+                @click="removeLine($el.closest('[x-ref=line]'), {% if saved %}true{% else %}false{% endif %})">
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+        </button>
+    </div>
+</div>

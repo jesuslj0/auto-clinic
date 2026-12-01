@@ -79,6 +79,14 @@ alguien pulsa «Confirmar». Mientras se está leyendo, la página se recarga so
             <p class="mt-4 text-sm text-content-muted">Confirmado{% if doc.confirmed_by %} por {{ doc.confirmed_by.get_full_name|default:doc.confirmed_by.email }}{% endif %} el {{ doc.confirmed_at|date:"j M Y · H:i" }}.</p>
             {% endif %}
 
+            {% if doc.order or doc.invoice or delivery_notes %}
+            <ul class="mt-4 flex flex-wrap gap-2 text-xs">
+                {% if doc.order %}<li><a href="{% url 'purchases:order-detail' doc.order.pk %}" class="inline-flex items-center rounded-full bg-brand-soft px-3 py-1 font-semibold text-brand-fg hover:underline">{{ doc.order }}</a></li>{% endif %}
+                {% if doc.invoice %}<li><a href="{% url 'purchases:document-detail' doc.invoice.pk %}" class="inline-flex items-center rounded-full bg-brand-soft px-3 py-1 font-semibold text-brand-fg hover:underline">Facturado en {{ doc.invoice }}</a></li>{% endif %}
+                {% for note in delivery_notes %}<li><a href="{% url 'purchases:document-detail' note.pk %}" class="inline-flex items-center rounded-full bg-muted-strong px-3 py-1 font-semibold text-content-muted hover:underline">Albarán {{ note.document_number|default:note.pk }}</a></li>{% endfor %}
+            </ul>
+            {% endif %}
+
             {% if doc.issues and not doc.is_pending %}
             <ul class="mt-4 space-y-2">
                 {% for issue in doc.issues %}
@@ -123,6 +131,58 @@ alguien pulsa «Confirmar». Mientras se está leyendo, la página se recarga so
                 {% include 'purchases/_review_field.html' with field=form.withholding_amount %}
                 {% include 'purchases/_review_field.html' with field=form.total_amount span='sm:col-span-2' %}
             </fieldset>
+
+            {% if form.order or form.delivery_notes %}
+            <fieldset class="space-y-4 border-t border-line px-5 py-6 sm:px-6">
+                <legend class="sr-only">Pedido y albaranes</legend>
+                {% if form.order %}
+                <div>
+                    {% include 'purchases/_review_field.html' with field=form.order hint='Solo salen los pedidos en curso de este proveedor.' %}
+                    {% if form.suggested_order %}
+                    <p class="mt-1.5 text-xs text-brand-fg">El documento cita el pedido {{ form.suggested_order.number }}: ya está elegido.</p>
+                    {% elif doc.order_reference and not doc.order %}
+                    <p class="mt-1.5 text-xs text-content-subtle">El documento cita «{{ doc.order_reference }}», pero no coincide con ningún pedido en curso.</p>
+                    {% endif %}
+                </div>
+                {% endif %}
+                {% if form.order_complete %}
+                <label class="flex items-center gap-2 text-sm text-content-muted">
+                    {{ form.order_complete }} {{ form.order_complete.label }}
+                </label>
+                <p class="-mt-2 text-xs text-content-faint">Al confirmar el albarán, el pedido pasa a «recibido»; si no, a «recibido en parte».</p>
+                {% endif %}
+                {% if form.delivery_notes %}
+                <div>
+                    <p class="mb-1.5 text-sm font-medium text-content-muted">{{ form.delivery_notes.label }}</p>
+                    {% if form.delivery_notes.field.queryset %}
+                    <ul class="divide-y divide-line rounded-xl ring-1 ring-line">
+                        {% for note in form.delivery_notes.field.queryset %}
+                        <li>
+                            <label class="flex items-center gap-3 px-3 py-2 text-sm">
+                                <input type="checkbox" name="{{ form.delivery_notes.html_name }}" value="{{ note.pk }}"
+                                       class="h-4 w-4 rounded border-line-strong text-brand-600 focus:ring-brand-500"
+                                       {% for v in form.delivery_notes.value %}{% if v|stringformat:"s" == note.pk|stringformat:"s" %}checked{% endif %}{% endfor %}
+                                       {% if not doc.is_editable %}disabled{% endif %}>
+                                <span class="min-w-0 flex-1">
+                                    <span class="font-semibold text-content">Albarán {{ note.document_number|default:note.pk }}</span>
+                                    <span class="text-content-subtle">{% if note.issue_date %} · {{ note.issue_date|date:"j M Y" }}{% endif %}{% if note.status == 'review' %} · por revisar{% endif %}</span>
+                                    {% if note.pk in form.suggested_delivery_note_ids %}<span class="ml-1 rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-fg">Citado en la factura</span>{% endif %}
+                                </span>
+                                <span class="text-content">{% if note.base_amount is not None %}{{ note.base_amount|euros }}{% endif %}</span>
+                            </label>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% else %}
+                    <p class="text-sm text-content-subtle">No hay albaranes sin facturar de este proveedor.</p>
+                    {% endif %}
+                    {% if doc.referenced_delivery_notes %}
+                    <p class="mt-1.5 text-xs text-content-faint">La factura cita: {{ doc.referenced_delivery_notes|join:", " }}.</p>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </fieldset>
+            {% endif %}
 
             <fieldset class="grid gap-4 border-t border-line px-5 py-6 sm:grid-cols-2 sm:px-6">
                 <legend class="sr-only">Pago y notas</legend>

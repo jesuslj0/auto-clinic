@@ -84,6 +84,8 @@ class DocumentFacts:
     total_amount: Decimal | None
     tax_lines: list[TaxFact] = field(default_factory=list)
     line_amounts: list[Decimal] = field(default_factory=list)
+    # Factura: suma de las bases de sus albaranes (None si no hay o alguno no está valorado).
+    delivery_notes_base: Decimal | None = None
 
 
 def facts_from_extraction(n) -> DocumentFacts:
@@ -133,7 +135,14 @@ def facts_from_document(doc) -> DocumentFacts:
             for t in (doc.tax_lines or [])
         ],
         line_amounts=[a for a in (_decimal(line.get('amount')) for line in (doc.lines or [])) if a is not None],
+        delivery_notes_base=_delivery_notes_base(doc),
     )
+
+
+def _delivery_notes_base(doc):
+    from purchases.orders import delivery_notes_base
+
+    return delivery_notes_base(doc) if doc.is_invoice_like else None
 
 
 def validate(facts: DocumentFacts, *, clinic, exclude_pk=None, today: date | None = None) -> list[Issue]:
@@ -216,6 +225,14 @@ def _check_amounts(facts: DocumentFacts, out):
                 'tax_lines', True,
             ))
     _check_lines_sum(facts, out)
+    if facts.delivery_notes_base is not None and base is not None:
+        if abs(abs(base) - abs(facts.delivery_notes_base)) > LINE_TOLERANCE:
+            out.append(Issue(
+                'delivery_notes_mismatch', WARNING,
+                f'Los albaranes enlazados suman {facts.delivery_notes_base} de base y la factura {base}: '
+                f'puede faltar o sobrar algún albarán.',
+                'delivery_notes',
+            ))
     if facts.kind != 'credit_note' and any(x is not None and x < 0 for x in (base, total)):
         out.append(Issue('negative_amount', WARNING, 'Importe negativo en un documento que no es un abono.', 'total_amount'))
 

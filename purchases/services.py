@@ -253,6 +253,8 @@ def apply_extraction(document_id, n, *, used_fallback=False) -> PurchaseDocument
             for line in n.lines
         ]
         doc.iban = n.iban
+        doc.order_reference = n.order_reference
+        doc.referenced_delivery_notes = n.delivery_note_references
         doc.extraction_notes = n.notes
         doc.confidence = n.confidence
         doc.confidence_global = round(n.confidence_global, 4)
@@ -283,15 +285,25 @@ def revalidate(doc) -> None:
     doc.issues = issues_to_json(validate(facts_from_document(doc), clinic=doc.clinic, exclude_pk=doc.pk))
 
 
-def save_review(doc) -> PurchaseDocument:
-    """Guarda los cambios de la revisión (el formulario ya los ha puesto en `doc`)."""
+def save_review(doc, links=None) -> PurchaseDocument:
+    """Guarda los cambios de la revisión (el formulario ya los ha puesto en `doc`).
+
+    `links` (`purchases.orders.Links`): el pedido y, en una factura, los albaranes
+    que cubre, tal y como los ha dejado la persona. None = no tocar los enlaces.
+    """
+    from purchases.orders import apply_links
+
     if not doc.is_editable:
         raise InvalidState('Este documento no se puede editar en su estado actual.')
-    if doc.status == PurchaseDocument.Status.FAILED:
-        # Rellenado a mano: pasa a revisión como cualquier otro.
-        doc.status = PurchaseDocument.Status.REVIEW
-    revalidate(doc)
-    doc.save()
+    with transaction.atomic():
+        if doc.status == PurchaseDocument.Status.FAILED:
+            # Rellenado a mano: pasa a revisión como cualquier otro.
+            doc.status = PurchaseDocument.Status.REVIEW
+        doc.save()
+        if links is not None:
+            apply_links(doc, links)
+        revalidate(doc)
+        doc.save(update_fields=['issues', 'updated_at'])
     return doc
 
 
@@ -312,8 +324,14 @@ def ensure_supplier(doc) -> Supplier | None:
     return None
 
 
-def confirm_document(doc, user) -> PurchaseDocument:
-    """Da el documento por bueno: cuenta como gasto (si es factura, abono o ticket)."""
+def confirm_document(doc, user, links=None, *, order_complete=False) -> PurchaseDocument:
+    """Da el documento por bueno: cuenta como gasto (si es factura, abono o ticket).
+
+    Si es un albarán de un pedido, el pedido pasa a «recibido en parte», o a
+    «recibido» con `order_complete` (solo la persona sabe si falta algo).
+    """
+    from purchases.orders import apply_links, register_delivery
+
     with transaction.atomic():
         locked = PurchaseDocument.objects.select_for_update().get(pk=doc.pk)
         if not locked.is_editable:
@@ -327,11 +345,16 @@ def confirm_document(doc, user) -> PurchaseDocument:
         )
         if dup is not None:
             raise DuplicateDocument(dup)
-        revalidate(doc)
         doc.status = PurchaseDocument.Status.CONFIRMED
         doc.confirmed_by = user if getattr(user, 'pk', None) else None
         doc.confirmed_at = timezone.now()
         doc.save()
+        if links is not None:
+            apply_links(doc, links)
+        revalidate(doc)
+        doc.save(update_fields=['issues', 'updated_at'])
+        if doc.is_delivery_note and doc.order_id:
+            register_delivery(doc.order, complete=order_complete)
     return doc
 
 

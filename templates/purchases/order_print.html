@@ -1,0 +1,87 @@
+<!doctype html>
+{% load patient_extras purchase_extras %}
+{% comment %}
+El pedido para imprimir o guardar como PDF («Imprimir → Guardar como PDF»). Página
+suelta y sin nada de terceros (ni CDN ni fuentes externas): es lo que se manda al
+proveedor. Sin datos de pacientes por diseño, salvo lo que se escriba en las líneas.
+{% endcomment %}
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ order }} · {{ clinic.name }}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #111827; margin: 0; padding: 32px; font-size: 13px; }
+  .sheet { max-width: 800px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; gap: 24px; border-bottom: 2px solid #111827; padding-bottom: 16px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .muted { color: #4b5563; }
+  .parties { display: flex; gap: 32px; margin: 24px 0; }
+  .parties div { flex: 1; }
+  .label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #6b7280; margin-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th { text-align: left; font-size: 11px; text-transform: uppercase; color: #6b7280; border-bottom: 1px solid #d1d5db; padding: 6px 4px; }
+  td { border-bottom: 1px solid #e5e7eb; padding: 8px 4px; vertical-align: top; }
+  .num { text-align: right; white-space: nowrap; }
+  .notes { margin-top: 24px; white-space: pre-line; }
+  .ask { margin-top: 32px; font-size: 12px; color: #374151; }
+  .toolbar { text-align: right; margin-bottom: 16px; }
+  .toolbar button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; }
+  @media print { body { padding: 0; } .toolbar { display: none; } }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="toolbar"><button type="button" onclick="window.print()">Imprimir o guardar como PDF</button></div>
+  <header>
+    <div>
+      <h1>Pedido {{ order.number }}</h1>
+      <div class="muted">Fecha: {{ order.order_date|date:"d/m/Y" }}{% if order.expected_date %} · Entrega deseada: {{ order.expected_date|date:"d/m/Y" }}{% endif %}</div>
+    </div>
+    <div style="text-align:right">
+      <strong>{{ clinic.name }}</strong><br>
+      {% if clinic.nif %}NIF {{ clinic.nif }}<br>{% endif %}
+      {% if clinic.address %}{{ clinic.address }}<br>{% endif %}
+      {% if clinic.postal_code or clinic.city %}{{ clinic.postal_code }} {{ clinic.city }}<br>{% endif %}
+      {% if clinic.phone %}{{ clinic.phone }}{% endif %}{% if clinic.phone and clinic.email %} · {% endif %}{% if clinic.email %}{{ clinic.email }}{% endif %}
+    </div>
+  </header>
+
+  <div class="parties">
+    <div>
+      <div class="label">Proveedor</div>
+      <strong>{{ order.supplier.name }}</strong><br>
+      {% if order.supplier.tax_id %}NIF {{ order.supplier.tax_id }}<br>{% endif %}
+      {% if order.supplier.address %}{{ order.supplier.address }}<br>{% endif %}
+      {% if order.supplier.email %}{{ order.supplier.email }}{% endif %}
+    </div>
+    <div>
+      <div class="label">Entregar en</div>
+      {{ clinic.name }}<br>
+      {% if clinic.address %}{{ clinic.address }}<br>{% endif %}
+      {% if clinic.postal_code or clinic.city %}{{ clinic.postal_code }} {{ clinic.city }}{% endif %}
+    </div>
+  </div>
+
+  <table>
+    <thead><tr><th>Producto</th><th>Referencia</th><th class="num">Cantidad</th><th class="num">Precio</th><th class="num">Importe</th></tr></thead>
+    <tbody>
+    {% for line in lines %}
+      <tr>
+        <td>{{ line.description }}</td>
+        <td>{{ line.reference }}</td>
+        <td class="num">{{ line.quantity|qty }}</td>
+        <td class="num">{% if line.unit_price is not None %}{{ line.unit_price|euros }}{% endif %}</td>
+        <td class="num">{% if line.amount is not None %}{{ line.amount|euros }}{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  {% if order.notes %}<div class="notes"><div class="label">Notas</div>{{ order.notes }}</div>{% endif %}
+
+  <p class="ask">Por favor, indicad el número de pedido <strong>{{ order.number }}</strong> en el albarán y en la factura.</p>
+</div>
+</body>
+</html>

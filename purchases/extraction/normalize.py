@@ -114,6 +114,8 @@ class NormalizedExtraction:
     tax_lines: list[NormalizedTaxLine] = field(default_factory=list)
     lines: list[NormalizedLine] = field(default_factory=list)
     iban: str = ''
+    order_reference: str = ''
+    delivery_note_references: list[str] = field(default_factory=list)
     confidence: dict = field(default_factory=dict)
     confidence_global: float = 0.0
     notes: str = ''
@@ -124,6 +126,37 @@ class NormalizedExtraction:
         if not amounts:
             return None
         return sum(amounts, Decimal('0')).quantize(Decimal('0.01'))
+
+
+_REF_LABEL = re.compile(
+    r'^\s*(?:albar[aá]n|alb|pedido|ped(?=\W)|su\s+pedido|n[uú]mero)?\.?\s*(?:n[ºo°.]*\s*[:.]?)?\s*',
+    re.I,
+)
+
+
+def reference_key(value: str | None) -> str:
+    """Clave para comparar números de documento: sin etiqueta delante, solo letras y
+    cifras, en mayúsculas.
+
+    «PED-2026-0003», «ped 2026/0003» y «PED20260003» son el mismo número; «Alb. A-2»,
+    «Albarán nº A-2» y «A2» también. Nada de coincidencias parciales: «12» no es «112».
+    """
+    text = value or ''
+    stripped = _REF_LABEL.sub('', text, count=1)
+    key = re.sub(r'[^A-Z0-9]', '', stripped.upper()) or re.sub(r'[^A-Z0-9]', '', text.upper())
+    # Nuestros pedidos son «PED-…»: con o sin separador, el prefijo no distingue nada.
+    return re.sub(r'^PED(?=\d)', '', key)
+
+
+def _unique_refs(values, limit=50) -> list[str]:
+    out, seen = [], set()
+    for value in values or []:
+        value = (value or '').strip()[:60]
+        key = reference_key(value)
+        if key and key not in seen:
+            seen.add(key)
+            out.append(value)
+    return out[:limit]
 
 
 def compute_flow(issuer_tax_id, recipient_tax_id, own_tax_ids) -> str:
@@ -168,6 +201,8 @@ def normalize(result: ExtractionResult, *, own_tax_ids=()) -> NormalizedExtracti
             for i, line in enumerate(result.lines, start=1)
         ],
         iban=re.sub(r'\s', '', result.iban or '').upper()[:34],
+        order_reference=(result.order_reference or '').strip()[:60],
+        delivery_note_references=_unique_refs(result.delivery_note_references),
         confidence=conf,
         confidence_global=conf.get('overall', 0.0),
         notes=(result.notes or '').strip()[:1000],
