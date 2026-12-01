@@ -1,0 +1,264 @@
+"""Compras: proveedores y los documentos que mandan (facturas, abonos, tickets, albaranes).
+
+Un documento de compra entra como archivo (PDF o foto), lo lee Claude
+(`purchases/extraction`) y queda **pendiente de revisar**. Nada cuenta como gasto
+hasta que una persona lo confirma: el OCR propone, la clínica decide.
+
+Ciclo de vida (`PurchaseDocument.Status`):
+
+    uploaded ─► processing ─► review ─► confirmed
+                     │                     │
+                     └─► failed ─► review  └─► review (reabrir)
+
+`failed` no es un callejón: se puede volver a leer o rellenar a mano. Un documento
+confirmado no se edita; se reabre (queda en `ChangeLog` quién y cuándo).
+
+No es capa clínica, pero un albarán de ortopedia puede llevar el nombre del paciente
+para el que se hizo el producto: las líneas y las observaciones van como `sensitive`
+en la auditoría, el archivo vive en el bucket privado y solo se sirve con URL firmada.
+"""
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+from clinical.files import clinical_media_storage
+from core.models import SoftDeleteModel, TimeStampedModel
+from purchases.files import purchase_document_upload_to
+from purchases.tax_id import clean_tax_id
+
+
+class Supplier(SoftDeleteModel, TimeStampedModel):
+    """Proveedor de la clínica. Se identifica por su NIF/CIF dentro de la clínica."""
+
+    clinic = models.ForeignKey('core.Clinic', on_delete=models.CASCADE, related_name='suppliers')
+    name = models.CharField('Nombre o razón social', max_length=255)
+    tax_id = models.CharField(
+        'NIF/CIF', max_length=20, blank=True,
+        help_text='Forma canónica, sin espacios ni prefijo ES.',
+    )
+    email = models.EmailField('Email', blank=True)
+    phone = models.CharField('Teléfono', max_length=30, blank=True)
+    address = models.CharField('Dirección', max_length=255, blank=True)
+    iban = models.CharField('IBAN', max_length=34, blank=True)
+    notes = models.TextField('Notas', blank=True)
+
+    class Meta(SoftDeleteModel.Meta):
+        abstract = False
+        ordering = ['name', 'pk']
+        verbose_name = 'proveedor'
+        verbose_name_plural = 'proveedores'
+        constraints = [
+            # Un NIF, un proveedor vivo por clínica. Vacío no cuenta (proveedores de
+            # ticket sin NIF) y los dados de baja tampoco: se puede volver a dar de alta.
+            models.UniqueConstraint(
+                fields=['clinic', 'tax_id'],
+                condition=Q(deleted_at__isnull=True) & ~Q(tax_id=''),
+                name='purchases_supplier_unique_tax_id',
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        self.tax_id = clean_tax_id(self.tax_id)
+        self.iban = (self.iban or '').replace(' ', '').upper()
+        super().save(*args, **kwargs)
+
+
+class PurchaseDocument(SoftDeleteModel, TimeStampedModel):
+    class Kind(models.TextChoices):
+        INVOICE = 'invoice', 'Factura'
+        CREDIT_NOTE = 'credit_note', 'Abono / rectificativa'
+        RECEIPT = 'receipt', 'Ticket'
+        DELIVERY_NOTE = 'delivery_note', 'Albarán'
+        QUOTE = 'quote', 'Presupuesto'
+        OTHER = 'other', 'Otro'
+
+    class Status(models.TextChoices):
+        UPLOADED = 'uploaded', 'En cola'
+        PROCESSING = 'processing', 'Leyendo'
+        REVIEW = 'review', 'Por revisar'
+        FAILED = 'failed', 'No se pudo leer'
+        CONFIRMED = 'confirmed', 'Confirmado'
+
+    #: Estados en los que el documento todavía se está leyendo.
+    PENDING_STATUSES = (Status.UPLOADED, Status.PROCESSING)
+    #: Tipos que son gasto (los que suman en los totales).
+    EXPENSE_KINDS = (Kind.INVOICE, Kind.CREDIT_NOTE, Kind.RECEIPT)
+
+    clinic = models.ForeignKey('core.Clinic', on_delete=models.CASCADE, related_name='purchase_documents')
+    # PROTECT: un proveedor no se borra físicamente (borrado lógico), y si alguien lo
+    # intentara no debe arrastrar ni vaciar documentos contables.
+    supplier = models.ForeignKey(
+        Supplier, on_delete=models.PROTECT, null=True, blank=True, related_name='documents',
+    )
+    kind = models.CharField('Tipo', max_length=20, choices=Kind.choices, default=Kind.INVOICE, db_index=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.UPLOADED, db_index=True)
+
+    # -- El archivo -----------------------------------------------------------
+    # Solo la clave del objeto en el bucket privado, nunca una URL.
+    file = models.FileField(
+        storage=clinical_media_storage, upload_to=purchase_document_upload_to, max_length=255,
+    )
+    mime_type = models.CharField(max_length=50)
+    size_bytes = models.PositiveIntegerField(default=0)
+    page_count = models.PositiveSmallIntegerField(null=True, blank=True)
+    # SHA-256 del archivo guardado: detecta la misma factura subida dos veces.
+    checksum = models.CharField(max_length=64, db_index=True)
+
+    # -- Lo que dice el documento (lo propone el OCR, lo confirma una persona) --
+    supplier_name = models.CharField('Proveedor (según el documento)', max_length=255, blank=True)
+    supplier_tax_id = models.CharField('NIF/CIF del proveedor', max_length=20, blank=True)
+    # A nombre de quién va (según el documento). Solo para comprobar que es la clínica;
+    # no se edita en la revisión.
+    recipient_tax_id = models.CharField('NIF/CIF del destinatario', max_length=20, blank=True)
+    document_number = models.CharField('Número', max_length=60, blank=True)
+    issue_date = models.DateField('Fecha', null=True, blank=True)
+    due_date = models.DateField('Vencimiento', null=True, blank=True)
+    currency = models.CharField(max_length=3, default='EUR')
+    base_amount = models.DecimalField('Base imponible', max_digits=12, decimal_places=2, null=True, blank=True)
+    vat_amount = models.DecimalField('IVA', max_digits=12, decimal_places=2, null=True, blank=True)
+    surcharge_amount = models.DecimalField(
+        'Recargo de equivalencia', max_digits=12, decimal_places=2, null=True, blank=True,
+    )
+    withholding_amount = models.DecimalField(
+        'Retención (IRPF)', max_digits=12, decimal_places=2, null=True, blank=True,
+    )
+    total_amount = models.DecimalField('Total', max_digits=12, decimal_places=2, null=True, blank=True)
+    # [{kind, rate, base, amount}] como texto decimal; y las líneas de detalle.
+    tax_lines = models.JSONField(default=list, blank=True)
+    lines = models.JSONField(default=list, blank=True)
+    iban = models.CharField('IBAN', max_length=34, blank=True)
+    notes = models.TextField('Notas', blank=True)
+
+    # -- Pago ---------------------------------------------------------------
+    paid_on = models.DateField('Pagado el', null=True, blank=True)
+
+    # -- La lectura automática -----------------------------------------------
+    confidence = models.JSONField(default=dict, blank=True)
+    confidence_global = models.FloatField(null=True, blank=True)
+    issues = models.JSONField(
+        default=list, blank=True,
+        help_text='Incidencias de la validación: [{code, severity, message, field}].',
+    )
+    extraction_notes = models.TextField(blank=True)
+    used_fallback = models.BooleanField(default=False)
+    extracted_at = models.DateTimeField(null=True, blank=True)
+    # Texto corto y genérico: nunca contenido del documento.
+    error_code = models.CharField(max_length=40, blank=True)
+    error_message = models.CharField(max_length=255, blank=True)
+
+    # -- Quién ----------------------------------------------------------------
+    # DO_NOTHING + db_constraint=False (como en `billing`): borrar un usuario no debe
+    # emitir un UPDATE masivo sin auditar sobre esta tabla.
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.DO_NOTHING, db_constraint=False,
+        null=True, blank=True, related_name='+',
+    )
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.DO_NOTHING, db_constraint=False,
+        null=True, blank=True, related_name='+',
+    )
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta(SoftDeleteModel.Meta):
+        abstract = False
+        ordering = ['-created_at', '-pk']
+        verbose_name = 'documento de compra'
+        verbose_name_plural = 'documentos de compra'
+        indexes = [
+            models.Index(fields=['clinic', 'status'], name='idx_purchase_clinic_status'),
+            models.Index(fields=['clinic', 'issue_date'], name='idx_purchase_clinic_date'),
+        ]
+
+    def __str__(self):
+        label = self.get_kind_display()
+        if self.document_number:
+            return f'{label} {self.document_number}'
+        return f'{label} #{self.pk}'
+
+    @property
+    def is_pending(self) -> bool:
+        return self.status in self.PENDING_STATUSES
+
+    @property
+    def is_confirmed(self) -> bool:
+        return self.status == self.Status.CONFIRMED
+
+    @property
+    def is_editable(self) -> bool:
+        return self.status in (self.Status.REVIEW, self.Status.FAILED)
+
+    @property
+    def is_pdf(self) -> bool:
+        return self.mime_type == 'application/pdf'
+
+    @property
+    def display_supplier(self) -> str:
+        if self.supplier_id:
+            return self.supplier.name
+        return self.supplier_name
+
+    @property
+    def has_errors(self) -> bool:
+        return any(i.get('severity') == 'error' for i in self.issues or [])
+
+    @property
+    def payment_state(self) -> str:
+        """`paid` | `overdue` | `due` | `''` (no aplica: albarán, presupuesto…)."""
+        from django.utils import timezone
+
+        if self.kind not in self.EXPENSE_KINDS or not self.is_confirmed:
+            return ''
+        if self.paid_on:
+            return 'paid'
+        if self.due_date and self.due_date < timezone.localdate():
+            return 'overdue'
+        return 'due'
+
+    def can_be_deleted(self) -> bool:
+        # Un documento confirmado es un gasto anotado: primero se reabre.
+        return not self.is_confirmed
+
+
+class ExtractionRun(TimeStampedModel):
+    """Un intento de lectura automática: qué modelo, cuánto tardó y cuánto costó.
+
+    Infraestructura: no guarda el contenido del documento ni la respuesta del
+    modelo (lo que se leyó ya está en el documento), solo metadatos. No se audita.
+    Sirve para vigilar el gasto por clínica y la tasa de respaldo a Sonnet.
+    """
+
+    class Status(models.TextChoices):
+        RUNNING = 'running', 'En curso'
+        SUCCEEDED = 'succeeded', 'Correcto'
+        FAILED = 'failed', 'Fallido'
+
+    clinic = models.ForeignKey('core.Clinic', on_delete=models.CASCADE, related_name='+')
+    document = models.ForeignKey(PurchaseDocument, on_delete=models.CASCADE, related_name='extraction_runs')
+    status = models.CharField(max_length=10, choices=Status.choices)
+    model = models.CharField(max_length=60)
+    is_fallback = models.BooleanField(default=False)
+    attempt = models.PositiveSmallIntegerField(default=1)
+    prompt_version = models.CharField(max_length=20, blank=True)
+    request_id = models.CharField(max_length=100, blank=True)
+    confidence = models.FloatField(null=True, blank=True)
+    input_tokens = models.PositiveIntegerField(default=0)
+    output_tokens = models.PositiveIntegerField(default=0)
+    cache_read_tokens = models.PositiveIntegerField(default=0)
+    cache_creation_tokens = models.PositiveIntegerField(default=0)
+    cost_usd = models.DecimalField(max_digits=10, decimal_places=6, null=True, blank=True)
+    error_code = models.CharField(max_length=40, blank=True)
+    error_message = models.CharField(max_length=500, blank=True)
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-started_at', '-pk']
+        verbose_name = 'lectura automática'
+        verbose_name_plural = 'lecturas automáticas'
+        indexes = [models.Index(fields=['clinic', 'started_at'], name='idx_extraction_clinic_started')]
+
+    def __str__(self):
+        return f'{self.model} · {self.get_status_display()}'

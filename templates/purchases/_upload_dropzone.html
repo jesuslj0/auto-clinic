@@ -1,0 +1,24 @@
+{% comment %}
+Zona para soltar o elegir archivos. Se envía sola al elegir: subir un albarán tiene
+que ser un gesto, no un formulario. El POST es el de `purchases:document-upload`.
+{% endcomment %}
+<form method="post" action="{% url 'purchases:document-upload' %}" enctype="multipart/form-data"
+      x-data="{ over: false, sending: false }"
+      @dragover.prevent="over = true" @dragleave.prevent="over = false"
+      @drop.prevent="over = false; $refs.files.files = $event.dataTransfer.files; sending = true; $el.submit()"
+      class="block">
+    {% csrf_token %}
+    <label for="purchase-files"
+           class="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed px-6 py-8 text-center transition"
+           :class="over ? 'border-brand-line bg-brand-soft' : 'border-line-strong bg-surface hover:border-brand-line hover:bg-brand-soft'">
+        <svg class="h-8 w-8 text-brand-fg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+        </svg>
+        <span class="text-sm font-semibold text-content" x-show="!sending">Arrastra aquí facturas, tickets o albaranes, o pulsa para elegirlos</span>
+        <span class="text-sm font-semibold text-content" x-show="sending" x-cloak>Subiendo…</span>
+        <span class="text-xs text-content-subtle">PDF o foto (JPG, PNG, WEBP) · hasta {{ upload_limit_files|default:10 }} a la vez · se leen solos y te quedan para revisar</span>
+    </label>
+    <input id="purchase-files" x-ref="files" type="file" name="files" multiple class="sr-only"
+           accept="application/pdf,image/jpeg,image/png,image/webp"
+           @change="if ($event.target.files.length) { sending = true; $el.submit() }">
+</form>

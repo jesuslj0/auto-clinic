@@ -1,0 +1,383 @@
+"""Panel de compras: documentos de proveedores (con lectura automática) y proveedores.
+
+Sesión, cualquier usuario de la clínica (staff y administradores): recibir un
+albarán y subirlo es trabajo de recepción tanto como del titular. Otra clínica es
+un 404. Sin API REST: el agente (`Api-Key`) no llega aquí.
+"""
+from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import PermissionDenied
+from django.db.models import Count, Q, Sum
+from django.http import HttpResponseRedirect
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.decorators import method_decorator
+from django.views import View
+from django.views.decorators.clickjacking import xframe_options_sameorigin
+from django.views.generic import ListView
+
+from audit.mixins import log_access
+from audit.models import AccessLog
+from core.managers import ProtectedRecordError
+from purchases.extraction.preprocess import PreprocessError
+from purchases.forms import ReviewForm, SupplierForm, UploadForm
+from purchases.models import PurchaseDocument, Supplier
+from purchases.services import (
+    DuplicateDocument,
+    DuplicateUpload,
+    InvalidState,
+    confirm_document,
+    create_document,
+    reopen_document,
+    request_reprocess,
+    save_review,
+)
+
+TABS = {
+    'pending': ('Por revisar', Q(status__in=[
+        PurchaseDocument.Status.UPLOADED, PurchaseDocument.Status.PROCESSING,
+        PurchaseDocument.Status.REVIEW, PurchaseDocument.Status.FAILED,
+    ])),
+    'confirmed': ('Confirmados', Q(status=PurchaseDocument.Status.CONFIRMED)),
+    'all': ('Todos', Q()),
+}
+
+
+class ClinicMemberMixin(LoginRequiredMixin):
+    """Usuario con clínica. Un superusuario de la plataforma sin clínica no entra."""
+
+    section = 'purchases'
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and getattr(request.user, 'clinic_id', None) is None:
+            raise PermissionDenied('Tu usuario no pertenece a ninguna clínica.')
+        return super().dispatch(request, *args, **kwargs)
+
+    @property
+    def clinic(self):
+        return self.request.user.clinic
+
+    def get_document(self, pk):
+        return get_object_or_404(
+            PurchaseDocument.objects.select_related('supplier', 'clinic'), pk=pk, clinic=self.clinic,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Documentos
+# ---------------------------------------------------------------------------
+
+class DocumentListView(ClinicMemberMixin, ListView):
+    """Bandeja de documentos. Mientras alguno se está leyendo, la tabla se refresca sola."""
+
+    context_object_name = 'documents'
+    paginate_by = 25
+
+    def get_tab(self):
+        tab = self.request.GET.get('tab', 'pending')
+        return tab if tab in TABS else 'pending'
+
+    def base_queryset(self):
+        return PurchaseDocument.objects.filter(clinic=self.clinic)
+
+    def get_queryset(self):
+        qs = self.base_queryset().filter(TABS[self.get_tab()][1]).select_related('supplier')
+        q = (self.request.GET.get('q') or '').strip()
+        if q:
+            qs = qs.filter(
+                Q(document_number__icontains=q) | Q(supplier_name__icontains=q)
+                | Q(supplier__name__icontains=q) | Q(supplier_tax_id__icontains=q)
+            )
+        supplier = self.request.GET.get('supplier')
+        if supplier and supplier.isdigit():
+            qs = qs.filter(supplier_id=int(supplier))
+        kind = self.request.GET.get('kind')
+        if kind in PurchaseDocument.Kind.values:
+            qs = qs.filter(kind=kind)
+        if self.get_tab() == 'pending':
+            return qs.order_by('created_at', 'pk')   # lo más antiguo primero: es una cola
+        return qs.order_by('-issue_date', '-created_at', '-pk')
+
+    def get_template_names(self):
+        if self.request.GET.get('fragment'):
+            return ['purchases/_document_table.html']
+        return ['purchases/document_list.html']
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        base = self.base_queryset()
+        counts = base.aggregate(**{key: Count('pk', filter=cond) for key, (_, cond) in TABS.items()})
+        unpaid = base.filter(
+            status=PurchaseDocument.Status.CONFIRMED, kind__in=PurchaseDocument.EXPENSE_KINDS,
+            paid_on__isnull=True,
+        ).aggregate(count=Count('pk'), total=Sum('total_amount'))
+        supplier_id = self.request.GET.get('supplier')
+        query = self.request.GET.copy()
+        query.pop('fragment', None)
+        query['fragment'] = '1'
+        context.update({
+            'fragment_query': query.urlencode(),
+            'section': self.section,
+            'tab': self.get_tab(),
+            'tabs': [(key, label, counts[key]) for key, (label, _) in TABS.items()],
+            'q': self.request.GET.get('q', ''),
+            'kind': self.request.GET.get('kind', ''),
+            'kinds': PurchaseDocument.Kind.choices,
+            'filter_supplier': (
+                Supplier.all_objects.filter(clinic=self.clinic, pk=supplier_id).first()
+                if supplier_id and supplier_id.isdigit() else None
+            ),
+            'unpaid': unpaid,
+            'has_pending': any(doc.is_pending for doc in context['documents']),
+            'upload_form': UploadForm(),
+        })
+        return context
+
+
+class DocumentUploadView(ClinicMemberMixin, View):
+    """Sube uno o varios archivos. Cada uno se valida por separado: uno malo no tumba al resto."""
+
+    template_name = 'purchases/document_upload.html'
+
+    def get(self, request):
+        return render(request, self.template_name, {'form': UploadForm(), 'section': self.section})
+
+    def post(self, request):
+        form = UploadForm(request.POST, request.FILES)
+        if not form.is_valid():
+            return render(request, self.template_name, {'form': form, 'section': self.section}, status=400)
+
+        created, rejected = [], []
+        for upload in form.cleaned_data['files']:
+            # El nombre solo se usa para el mensaje: no se guarda (puede llevar datos personales).
+            name = upload.name
+            try:
+                created.append(create_document(clinic=self.clinic, user=request.user, content=upload.read()))
+            except DuplicateUpload as exc:
+                rejected.append((name, str(exc), exc.existing))
+            except PreprocessError as exc:
+                rejected.append((name, str(exc), None))
+
+        if created:
+            messages.success(
+                request,
+                f'{len(created)} documento{"s" if len(created) != 1 else ""} subido{"s" if len(created) != 1 else ""}. '
+                'Se están leyendo; en unos segundos estarán listos para revisar.',
+            )
+        if rejected:
+            return render(request, self.template_name, {
+                'form': UploadForm(), 'section': self.section, 'rejected': rejected, 'created': created,
+            }, status=200 if created else 400)
+        if len(created) == 1:
+            return redirect('purchases:document-detail', pk=created[0].pk)
+        return redirect('purchases:document-list')
+
+
+class DocumentDetailView(ClinicMemberMixin, View):
+    """Revisión: el archivo a un lado y lo leído al otro. «Guardar» o «Confirmar»."""
+
+    template_name = 'purchases/document_detail.html'
+
+    def render_page(self, request, doc, form, status=200):
+        return render(request, self.template_name, {
+            'section': self.section,
+            'doc': doc,
+            'form': form,
+            'issues_by_field': _issues_by_field(doc.issues),
+            'field_confidence': _field_confidence(doc),
+            'runs': doc.extraction_runs.all()[:5],
+        }, status=status)
+
+    def get(self, request, pk):
+        doc = self.get_document(pk)
+        form = ReviewForm(instance=doc, clinic=self.clinic)
+        if not doc.is_editable:
+            for field in form.fields.values():
+                field.disabled = True
+        return self.render_page(request, doc, form)
+
+    def post(self, request, pk):
+        doc = self.get_document(pk)
+        if not doc.is_editable:
+            messages.error(request, 'Este documento no se puede editar ahora.')
+            return redirect('purchases:document-detail', pk=doc.pk)
+        confirming = request.POST.get('action') == 'confirm'
+        form = ReviewForm(request.POST, instance=doc, clinic=self.clinic, confirming=confirming)
+        if not form.is_valid():
+            return self.render_page(request, doc, form, status=400)
+        doc = form.save(commit=False)
+        try:
+            if confirming:
+                confirm_document(doc, request.user)
+                messages.success(request, f'{doc} confirmado.')
+                return redirect(_next_pending_url(doc) or reverse('purchases:document-list'))
+            save_review(doc)
+        except DuplicateDocument as exc:
+            form.add_error('document_number', str(exc))
+            return self.render_page(request, doc, form, status=400)
+        except InvalidState as exc:
+            messages.error(request, str(exc))
+            return redirect('purchases:document-detail', pk=doc.pk)
+        messages.success(request, 'Cambios guardados.')
+        return redirect('purchases:document-detail', pk=doc.pk)
+
+
+def _issues_by_field(issues):
+    grouped = {}
+    for issue in issues or []:
+        grouped.setdefault(issue.get('field') or '', []).append(issue)
+    return grouped
+
+
+#: Qué confianza del OCR corresponde a cada campo del formulario.
+CONFIDENCE_FIELDS = {
+    'supplier_name': 'issuer', 'supplier_tax_id': 'issuer',
+    'document_number': 'document_number',
+    'issue_date': 'date', 'due_date': 'date',
+    'base_amount': 'amounts', 'vat_amount': 'amounts', 'surcharge_amount': 'amounts',
+    'withholding_amount': 'amounts', 'total_amount': 'total',
+}
+
+
+def _field_confidence(doc):
+    """{campo: confianza 0-1} de lo que leyó el OCR; vacío si se rellenó a mano."""
+    conf = doc.confidence or {}
+    return {name: conf[key] for name, key in CONFIDENCE_FIELDS.items() if key in conf}
+
+
+def _next_pending_url(doc):
+    """Tras confirmar, el siguiente de la cola de revisión, si lo hay."""
+    nxt = (
+        PurchaseDocument.objects.filter(clinic_id=doc.clinic_id, status=PurchaseDocument.Status.REVIEW)
+        .exclude(pk=doc.pk).order_by('created_at', 'pk').first()
+    )
+    return reverse('purchases:document-detail', args=[nxt.pk]) if nxt else None
+
+
+@method_decorator(xframe_options_sameorigin, name='dispatch')
+class DocumentFileView(ClinicMemberMixin, View):
+    """Redirige al archivo en una URL firmada de vida corta. Django nunca lo sirve.
+
+    Deja `AccessLog`: un albarán puede llevar el nombre de un paciente. Se permite
+    enmarcarlo en la propia página de revisión (misma web), en ningún otro sitio.
+    """
+
+    def get(self, request, pk):
+        doc = self.get_document(pk)
+        log_access(
+            action=AccessLog.Action.DOWNLOAD_ATTACHMENT, obj=doc, request=request,
+            description='Archivo de un documento de compra',
+        )
+        response = HttpResponseRedirect(doc.file.url)
+        response['Cache-Control'] = 'private, no-store, max-age=0'
+        response['Referrer-Policy'] = 'no-referrer'
+        return response
+
+
+class DocumentActionView(ClinicMemberMixin, View):
+    http_method_names = ['post']
+
+    def post(self, request, pk):
+        doc = self.get_document(pk)
+        try:
+            return self.perform(request, doc)
+        except (InvalidState, ProtectedRecordError) as exc:
+            messages.error(request, str(exc))
+            return redirect('purchases:document-detail', pk=doc.pk)
+
+    def perform(self, request, doc):
+        raise NotImplementedError
+
+
+class DocumentReprocessView(DocumentActionView):
+    def perform(self, request, doc):
+        request_reprocess(doc)
+        messages.success(request, 'Volviendo a leer el documento.')
+        return redirect('purchases:document-detail', pk=doc.pk)
+
+
+class DocumentReopenView(DocumentActionView):
+    def perform(self, request, doc):
+        reopen_document(doc)
+        messages.success(request, 'Documento reabierto: ya se puede corregir.')
+        return redirect('purchases:document-detail', pk=doc.pk)
+
+
+class DocumentDeleteView(DocumentActionView):
+    def perform(self, request, doc):
+        if not doc.can_be_deleted():
+            raise InvalidState('Un documento confirmado no se elimina: primero reábrelo.')
+        doc.delete()
+        messages.success(request, 'Documento eliminado.')
+        return redirect('purchases:document-list')
+
+
+# ---------------------------------------------------------------------------
+# Proveedores
+# ---------------------------------------------------------------------------
+
+class SupplierListView(ClinicMemberMixin, ListView):
+    template_name = 'purchases/supplier_list.html'
+    context_object_name = 'suppliers'
+    paginate_by = 50
+
+    def get_queryset(self):
+        qs = Supplier.objects.filter(clinic=self.clinic).annotate(
+            documents_count=Count('documents', filter=Q(documents__deleted_at__isnull=True)),
+            confirmed_total=Sum(
+                'documents__total_amount',
+                filter=Q(
+                    documents__deleted_at__isnull=True,
+                    documents__status=PurchaseDocument.Status.CONFIRMED,
+                    documents__kind__in=PurchaseDocument.EXPENSE_KINDS,
+                ),
+            ),
+        )
+        q = (self.request.GET.get('q') or '').strip()
+        if q:
+            qs = qs.filter(Q(name__icontains=q) | Q(tax_id__icontains=q))
+        return qs.order_by('name', 'pk')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update({'section': self.section, 'q': self.request.GET.get('q', '')})
+        return context
+
+
+class SupplierFormView(ClinicMemberMixin, View):
+    template_name = 'purchases/supplier_form.html'
+
+    def get_supplier(self, pk):
+        if pk is None:
+            return None
+        return get_object_or_404(Supplier, pk=pk, clinic=self.clinic)
+
+    def get(self, request, pk=None):
+        supplier = self.get_supplier(pk)
+        form = SupplierForm(instance=supplier, clinic=self.clinic)
+        return render(request, self.template_name, {'form': form, 'supplier': supplier, 'section': self.section})
+
+    def post(self, request, pk=None):
+        supplier = self.get_supplier(pk)
+        form = SupplierForm(request.POST, instance=supplier, clinic=self.clinic)
+        if not form.is_valid():
+            return render(request, self.template_name, {
+                'form': form, 'supplier': supplier, 'section': self.section,
+            }, status=400)
+        obj = form.save(commit=False)
+        obj.clinic = self.clinic
+        obj.save()
+        messages.success(request, 'Proveedor guardado.')
+        return redirect('purchases:supplier-list')
+
+
+class SupplierDeleteView(ClinicMemberMixin, View):
+    """Baja lógica: sus documentos siguen apuntándole y se siguen leyendo enteros."""
+
+    http_method_names = ['post']
+
+    def post(self, request, pk):
+        supplier = get_object_or_404(Supplier, pk=pk, clinic=self.clinic)
+        supplier.delete()
+        messages.success(request, f'{supplier} dado de baja.')
+        return redirect('purchases:supplier-list')

@@ -78,6 +78,8 @@ urlpatterns = [
     path('chats/', include('agent.urls')),
     path('agente/', include('agent.settings_urls')),
     path('facturacion/', include('billing.urls')),
+    # Compras: documentos de proveedores con lectura automática (Claude). Ver `purchases/`.
+    path('compras/', include('purchases.urls')),
     path('notificaciones/', include('notifications.urls')),
     # Exportación de datos (paciente y clínica): solo administradores, sin API. Ver `exports/`.
     path('exportaciones/', include('exports.urls')),

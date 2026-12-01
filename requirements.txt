@@ -31,6 +31,11 @@ boto3>=1.34
 # >=68: usa `weasyprint.urls.URLFetcher` para impedir que el render salga a la red.
 weasyprint>=68
 
+# Compras: lectura automática de facturas y albaranes de proveedores con Claude
+# (`purchases/extraction`). Misma versión que facturia, de donde viene el código.
+anthropic==2.7.0
+pypdf>=5.0
+
 # Testing
 pytest>=8.0
 pytest-django>=4.8

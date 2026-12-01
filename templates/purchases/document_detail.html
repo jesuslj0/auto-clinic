@@ -1,0 +1,210 @@
+{% extends 'base.html' %}
+{% load patient_extras purchase_extras %}
+{% comment %}
+Revisión de un documento de compra: el archivo a la izquierda y lo que leyó el OCR a
+la derecha, para comparar sin cambiar de pestaña. Nada cuenta como gasto hasta que
+alguien pulsa «Confirmar». Mientras se está leyendo, la página se recarga sola.
+{% endcomment %}
+
+{% block title %}{{ doc }} · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
+{% block page_heading %}{{ doc.get_kind_display }}{% if doc.document_number %} {{ doc.document_number }}{% endif %}{% endblock %}
+{% block page_subheading %}<p class="hidden truncate text-sm text-content-subtle sm:block">{{ doc.display_supplier|default:"Proveedor sin leer" }}</p>{% endblock %}
+
+{% block page_actions %}
+<a href="{% url 'purchases:document-list' %}" class="btn-secondary max-sm:px-3" aria-label="Volver a compras">
+    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
+    <span class="hidden sm:inline">Volver</span>
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-7xl" x-data="{ modal: null }" @keydown.escape.window="modal = null"
+     {% if doc.is_pending %}x-init="setTimeout(() => location.reload(), 4000)"{% endif %}>
+  <div class="grid gap-6 lg:grid-cols-2 lg:items-start">
+
+    {# ================= El archivo ====================================== #}
+    <section class="overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line lg:sticky lg:top-6">
+        <div class="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
+            <p class="text-xs text-content-subtle">
+                {% if doc.is_pdf %}PDF{% else %}Imagen{% endif %}{% if doc.page_count and doc.is_pdf %} · {{ doc.page_count }} página{{ doc.page_count|pluralize }}{% endif %}
+                · {{ doc.size_bytes|filesizeformat }} · subido el {{ doc.created_at|date:"j M Y · H:i" }}
+            </p>
+            <a href="{% url 'purchases:document-file' doc.pk %}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-brand-fg hover:underline">Abrir en otra pestaña</a>
+        </div>
+        {% if doc.is_pdf %}
+        <iframe src="{% url 'purchases:document-file' doc.pk %}" title="Documento" class="h-[70vh] w-full bg-muted lg:h-[calc(100vh-10rem)]"></iframe>
+        {% else %}
+        <div class="max-h-[70vh] overflow-auto bg-muted lg:max-h-[calc(100vh-10rem)]">
+            <img src="{% url 'purchases:document-file' doc.pk %}" alt="Documento subido" class="mx-auto w-full object-contain">
+        </div>
+        {% endif %}
+    </section>
+
+    {# ================= Lo leído ======================================== #}
+    <div class="space-y-5">
+        <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold {{ doc.status|purchase_status_badge }}">
+                        {% if doc.is_pending %}<svg class="h-3.5 w-3.5 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>{% endif %}
+                        {{ doc.get_status_display }}
+                    </span>
+                    {% if doc.confidence_global is not None %}
+                    <span class="text-xs text-content-subtle" title="Confianza global de la lectura automática">
+                        Lectura automática: {{ doc.confidence_global|percent }}{% if doc.used_fallback %} · segunda lectura{% endif %}
+                    </span>
+                    {% endif %}
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    {% if doc.is_confirmed %}
+                    <form method="post" action="{% url 'purchases:document-reopen' doc.pk %}">{% csrf_token %}
+                        <button type="submit" class="btn-secondary">Reabrir para corregir</button>
+                    </form>
+                    {% elif not doc.is_pending %}
+                    <button type="button" class="btn-secondary" @click="modal = 'reprocess'">Volver a leer</button>
+                    <button type="button" class="btn-secondary text-danger" @click="modal = 'delete'">Eliminar</button>
+                    {% else %}
+                    <form method="post" action="{% url 'purchases:document-reprocess' doc.pk %}">{% csrf_token %}
+                        <button type="submit" class="btn-secondary" title="Si se ha quedado en cola, vuelve a mandarlo a leer">Reintentar</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+
+            {% if doc.is_pending %}
+            <p class="mt-4 text-sm text-content-muted">Leyendo el documento… En unos segundos aparecerán aquí los datos para revisarlos.</p>
+            {% elif doc.status == 'failed' %}
+            <p class="mt-4 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger ring-1 ring-danger-line">{{ doc.error_message|default:"No se ha podido leer el documento." }}</p>
+            {% elif doc.is_confirmed %}
+            <p class="mt-4 text-sm text-content-muted">Confirmado{% if doc.confirmed_by %} por {{ doc.confirmed_by.get_full_name|default:doc.confirmed_by.email }}{% endif %} el {{ doc.confirmed_at|date:"j M Y · H:i" }}.</p>
+            {% endif %}
+
+            {% if doc.issues and not doc.is_pending %}
+            <ul class="mt-4 space-y-2">
+                {% for issue in doc.issues %}
+                <li class="flex items-start gap-2 rounded-xl px-3 py-2 text-sm {{ issue.severity|severity_badge }}">
+                    <span class="font-semibold">{% if issue.severity == 'error' %}Revisar:{% elif issue.severity == 'warning' %}Ojo:{% else %}Nota:{% endif %}</span>
+                    <span>{{ issue.message }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </section>
+
+        {% if not doc.is_pending %}
+        <form method="post" novalidate class="rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+            <div class="mx-5 mt-5 rounded-xl bg-danger-soft px-4 py-3 ring-1 ring-danger-line sm:mx-6">
+                {% for error in form.non_field_errors %}<p class="text-sm text-danger">{{ error }}</p>{% endfor %}
+            </div>
+            {% endif %}
+
+            <fieldset class="grid gap-4 px-5 py-6 sm:grid-cols-2 sm:px-6">
+                <legend class="sr-only">Documento</legend>
+                {% include 'purchases/_review_field.html' with field=form.kind %}
+                {% include 'purchases/_review_field.html' with field=form.document_number %}
+                {% include 'purchases/_review_field.html' with field=form.issue_date %}
+                {% include 'purchases/_review_field.html' with field=form.due_date %}
+            </fieldset>
+
+            <fieldset class="grid gap-4 border-t border-line px-5 py-6 sm:grid-cols-2 sm:px-6">
+                <legend class="sr-only">Proveedor</legend>
+                {% include 'purchases/_review_field.html' with field=form.supplier span='sm:col-span-2' hint='Si lo dejas vacío, al confirmar se busca por NIF o se da de alta con los datos de abajo.' %}
+                {% include 'purchases/_review_field.html' with field=form.supplier_name %}
+                {% include 'purchases/_review_field.html' with field=form.supplier_tax_id %}
+            </fieldset>
+
+            <fieldset class="grid gap-4 border-t border-line px-5 py-6 sm:grid-cols-2 sm:px-6">
+                <legend class="sr-only">Importes</legend>
+                {% include 'purchases/_review_field.html' with field=form.base_amount %}
+                {% include 'purchases/_review_field.html' with field=form.vat_amount %}
+                {% include 'purchases/_review_field.html' with field=form.surcharge_amount %}
+                {% include 'purchases/_review_field.html' with field=form.withholding_amount %}
+                {% include 'purchases/_review_field.html' with field=form.total_amount span='sm:col-span-2' %}
+            </fieldset>
+
+            <fieldset class="grid gap-4 border-t border-line px-5 py-6 sm:grid-cols-2 sm:px-6">
+                <legend class="sr-only">Pago y notas</legend>
+                {% include 'purchases/_review_field.html' with field=form.paid_on hint='Déjalo vacío mientras esté pendiente de pago.' %}
+                <div class="hidden sm:block"></div>
+                {% include 'purchases/_review_field.html' with field=form.notes span='sm:col-span-2' %}
+            </fieldset>
+
+            {% if doc.is_editable %}
+            <div class="flex flex-col-reverse gap-2 border-t border-line px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+                <button type="submit" name="action" value="save" class="btn-secondary">Guardar sin confirmar</button>
+                <button type="submit" name="action" value="confirm" class="btn-primary">Confirmar</button>
+            </div>
+            {% endif %}
+        </form>
+
+        {% if doc.tax_lines %}
+        <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6">
+            <h3 class="text-sm font-semibold text-content">Desglose de impuestos leído</h3>
+            <table class="mt-3 w-full text-sm">
+                <thead class="text-left text-xs text-content-subtle"><tr><th class="py-1 font-medium">Concepto</th><th class="py-1 text-right font-medium">Tipo</th><th class="py-1 text-right font-medium">Base</th><th class="py-1 text-right font-medium">Cuota</th></tr></thead>
+                <tbody class="divide-y divide-line">
+                {% for t in doc.tax_lines %}
+                    <tr>
+                        <td class="py-1.5 text-content-muted">{% if t.kind == 'vat' %}IVA{% elif t.kind == 'surcharge' %}Recargo{% else %}Retención{% endif %}</td>
+                        <td class="py-1.5 text-right text-content">{{ t.rate|default:"—" }} %</td>
+                        <td class="py-1.5 text-right text-content">{{ t.base|euros }}</td>
+                        <td class="py-1.5 text-right text-content">{{ t.amount|euros }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </section>
+        {% endif %}
+
+        {% if doc.lines %}
+        <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6">
+            <h3 class="text-sm font-semibold text-content">Líneas leídas <span class="font-normal text-content-faint">({{ doc.lines|length }})</span></h3>
+            <div class="mt-3 overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead class="text-left text-xs text-content-subtle"><tr><th class="py-1 font-medium">Descripción</th><th class="py-1 text-right font-medium">Cant.</th><th class="py-1 text-right font-medium">Precio</th><th class="py-1 text-right font-medium">Importe</th></tr></thead>
+                    <tbody class="divide-y divide-line">
+                    {% for line in doc.lines %}
+                        <tr>
+                            <td class="py-1.5 pr-3 text-content-muted">{{ line.description|default:"—" }}</td>
+                            <td class="py-1.5 text-right text-content">{{ line.quantity|default:"" }}</td>
+                            <td class="py-1.5 text-right text-content">{% if line.unit_price %}{{ line.unit_price|euros }}{% endif %}</td>
+                            <td class="py-1.5 text-right text-content">{% if line.amount %}{{ line.amount|euros }}{% endif %}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="mt-3 text-xs text-content-faint">Las líneas son de consulta: lo que cuenta son los importes de arriba.</p>
+        </section>
+        {% endif %}
+        {% endif %}
+    </div>
+  </div>
+
+  {# ================= Modales ========================================= #}
+  {% if doc.is_editable %}
+  <div x-show="modal === 'reprocess'" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" @click.self="modal = null">
+      <div class="w-full max-w-md rounded-3xl bg-surface p-6 shadow-soft ring-1 ring-line" role="dialog" aria-modal="true" aria-labelledby="reprocess-title">
+          <h2 id="reprocess-title" class="text-base font-semibold text-content">¿Volver a leer el documento?</h2>
+          <p class="mt-2 text-sm text-content-subtle">Los datos de la derecha se sustituirán por una lectura nueva. Lo que hayas corregido a mano se perderá.</p>
+          <form method="post" action="{% url 'purchases:document-reprocess' doc.pk %}" class="mt-5 flex justify-end gap-2">{% csrf_token %}
+              <button type="button" class="btn-secondary" @click="modal = null">Cancelar</button>
+              <button type="submit" class="btn-primary">Volver a leer</button>
+          </form>
+      </div>
+  </div>
+  <div x-show="modal === 'delete'" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" @click.self="modal = null">
+      <div class="w-full max-w-md rounded-3xl bg-surface p-6 shadow-soft ring-1 ring-line" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+          <h2 id="delete-title" class="text-base font-semibold text-content">¿Eliminar este documento?</h2>
+          <p class="mt-2 text-sm text-content-subtle">Dejará de aparecer en compras. Queda registrado quién lo eliminó.</p>
+          <form method="post" action="{% url 'purchases:document-delete' doc.pk %}" class="mt-5 flex justify-end gap-2">{% csrf_token %}
+              <button type="button" class="btn-secondary" @click="modal = null">Cancelar</button>
+              <button type="submit" class="btn-danger">Eliminar</button>
+          </form>
+      </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

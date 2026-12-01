@@ -1,0 +1,65 @@
+{% load patient_extras purchase_extras %}
+{% comment %}
+Tabla de documentos. Mientras alguno se está leyendo se vuelve a pedir a sí misma
+(`?fragment=1`, con los mismos filtros) cada pocos segundos y deja de hacerlo sola.
+{% endcomment %}
+<div id="purchase-table"
+     {% if has_pending %}hx-get="{{ request.path }}?{{ fragment_query }}" hx-trigger="every 4s" hx-swap="outerHTML"{% endif %}>
+    {% if documents %}
+    <ul class="divide-y divide-line overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+        {% for doc in documents %}
+        <li>
+            <a href="{% url 'purchases:document-detail' doc.pk %}" class="flex flex-col gap-2 px-5 py-4 transition hover:bg-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <p class="truncate text-sm font-semibold text-content">
+                            {{ doc.display_supplier|default:"Proveedor sin leer" }}
+                        </p>
+                        <span class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium {{ doc.status|purchase_status_badge }}">
+                            {% if doc.is_pending %}<svg class="h-3 w-3 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>{% endif %}
+                            {{ doc.get_status_display }}
+                        </span>
+                        {% if doc.status == 'review' and doc.has_errors %}
+                        <span class="inline-flex items-center rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger ring-1 ring-danger-line">Revisar con atención</span>
+                        {% endif %}
+                        {% with state=doc.payment_state %}{% if state %}
+                        <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {{ state|payment_badge }}">{{ state|payment_label }}</span>
+                        {% endif %}{% endwith %}
+                    </div>
+                    <p class="mt-1 text-xs text-content-subtle">
+                        {{ doc.get_kind_display }}{% if doc.document_number %} {{ doc.document_number }}{% endif %}
+                        {% if doc.issue_date %} · {{ doc.issue_date|date:"j M Y" }}{% endif %}
+                        · subido el {{ doc.created_at|date:"j M Y" }}
+                    </p>
+                    {% if doc.status == 'failed' and doc.error_message %}
+                    <p class="mt-1 text-xs text-danger">{{ doc.error_message }}</p>
+                    {% endif %}
+                </div>
+                <p class="flex-shrink-0 text-base font-semibold text-content">{% if doc.total_amount is not None %}{{ doc.total_amount|euros }}{% endif %}</p>
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% if is_paginated %}
+    <nav class="mt-4 flex items-center justify-between text-sm" aria-label="Paginación">
+        {% if page_obj.has_previous %}
+        <a class="btn-secondary" href="?{% for k, v in request.GET.items %}{% if k != 'page' and k != 'fragment' %}{{ k }}={{ v|urlencode }}&{% endif %}{% endfor %}page={{ page_obj.previous_page_number }}">Anterior</a>
+        {% else %}<span></span>{% endif %}
+        <span class="text-content-subtle">Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+        <a class="btn-secondary" href="?{% for k, v in request.GET.items %}{% if k != 'page' and k != 'fragment' %}{{ k }}={{ v|urlencode }}&{% endif %}{% endfor %}page={{ page_obj.next_page_number }}">Siguiente</a>
+        {% else %}<span></span>{% endif %}
+    </nav>
+    {% endif %}
+    {% else %}
+    <div class="rounded-3xl bg-surface px-6 py-12 text-center shadow-soft ring-1 ring-line">
+        {% if tab == 'pending' %}
+        <p class="text-sm font-semibold text-content">Nada pendiente de revisar</p>
+        <p class="mt-1 text-sm text-content-subtle">Sube una factura o un albarán arriba: se lee solo y aparece aquí para que lo revises.</p>
+        {% else %}
+        <p class="text-sm font-semibold text-content">No hay documentos</p>
+        <p class="mt-1 text-sm text-content-subtle">Prueba con otros filtros.</p>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>

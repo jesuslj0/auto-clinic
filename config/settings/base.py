@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     'audit',
     'clinical',
     'exports',
+    'purchases',
 ]
 
 MIDDLEWARE = [
@@ -403,6 +404,26 @@ CLINICAL_ATTACHMENT_MAX_BYTES_EXTERNAL = config(
 # poder cambiar sin tocar código.
 PATIENT_FORM_LINK_TTL_HOURS = config('PATIENT_FORM_LINK_TTL_HOURS', default=48, cast=int)
 INTAKE_MINOR_AGE = config('INTAKE_MINOR_AGE', default=16, cast=int)
+
+# Compras (`purchases`): lectura automática de facturas y albaranes de proveedores
+# con Claude. Haiku lee; Sonnet entra de respaldo si Haiku falla, duda (confianza
+# baja) o lo leído no cuadra. Sin `ANTHROPIC_API_KEY` la subida funciona igual y los
+# documentos se rellenan a mano. Mismos valores por defecto que facturia.
+ANTHROPIC_API_KEY = config('ANTHROPIC_API_KEY', default='')
+EXTRACTION_MODEL = config('EXTRACTION_MODEL', default='claude-haiku-5-5')
+EXTRACTION_FALLBACK_MODEL = config('EXTRACTION_FALLBACK_MODEL', default='claude-sonnet-5-5')
+EXTRACTION_EFFORT = config('EXTRACTION_EFFORT', default='low')
+EXTRACTION_FALLBACK_EFFORT = config('EXTRACTION_FALLBACK_EFFORT', default='medium')
+EXTRACTION_MAX_TOKENS = config('EXTRACTION_MAX_TOKENS', default=8192, cast=int)
+EXTRACTION_TIMEOUT_SECONDS = config('EXTRACTION_TIMEOUT_SECONDS', default=120.0, cast=float)
+EXTRACTION_FALLBACK_CONFIDENCE = config('EXTRACTION_FALLBACK_CONFIDENCE', default=0.80, cast=float)
+# Un PDF largo encarece la lectura (Haiku cobra más por encima de 100K tokens de
+# entrada) y una factura de proveedor rara vez pasa de unas pocas páginas.
+EXTRACTION_MAX_PAGES = config('EXTRACTION_MAX_PAGES', default=20, cast=int)
+EXTRACTION_MAX_IMAGE_SIDE = config('EXTRACTION_MAX_IMAGE_SIDE', default=2000, cast=int)   # px, lado mayor
+EXTRACTION_MAX_IMAGE_MB = config('EXTRACTION_MAX_IMAGE_MB', default=5, cast=int)          # límite por imagen de la API
+PURCHASE_UPLOAD_MAX_MB = config('PURCHASE_UPLOAD_MAX_MB', default=15, cast=int)
+PURCHASE_UPLOAD_MAX_FILES = 10
 
 LOGGING = {
     'version': 1,

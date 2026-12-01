@@ -51,6 +51,7 @@ python manage.py runserver    # Uses config.settings.dev by default
 | `audit` | Append-only audit trail: `ChangeLog` (writes, via signals) and `AccessLog` (reads, instrumented per view) |
 | `clinical` | Clinical core: `MedicalHistory`, `Episode`, `Visit`, `ClinicalNote` (SOAP), `Addendum`. Immutable after signing; soft-delete only. Also versioned anamnesis: `QuestionnaireTemplate`, `TemplateVersion`, `Question`, `QuestionnaireResponse` (immutable literal snapshot) , `ClinicalAlert` (per-patient, deactivated never deleted), `Lesion` (foot-map, coded zone + normalized coords) and its follow-up: `LesionObservation` (measurements per visit) + `LesionAttachment` (photo in a private R2 bucket, signed URLs only). `PerformedProcedure` links a visit to the service catalogue with the price frozen. Versioned informed consent: `ConsentTemplate`, `ConsentVersion`, `SignedConsent` (literal `text_copy` + signature in the private bucket) |
 | `exports` | Exportación de datos: ZIP de la ficha de un paciente (con PDF) o de toda la clínica, para la copia que pide el paciente o el traspaso a otro programa. `DataExport` (estado, clave en el bucket privado, caducidad), motor en `builder.py`/`schema.py`. Ver «Exportación de datos» |
+| `purchases` | Compras: `Supplier` y `PurchaseDocument` (factura, abono, ticket, albarán, presupuesto de un proveedor). El archivo se lee solo con Claude (Haiku, Sonnet de respaldo; motor traído de facturia en `purchases/extraction/`) y queda **por revisar**: nada cuenta como gasto hasta que una persona lo confirma. `ExtractionRun` guarda modelo, tokens y coste de cada lectura. Ver «Compras y lectura automática» |
 | `core.models.SoftDeleteModel` | Reusable soft-delete mixin (`deleted_at`, `objects`/`all_objects`, `can_be_deleted()`) |
 
 ### Auditing (mandatory for clinical data)
@@ -377,6 +378,7 @@ Panel map (namespace in brackets):
 | `/agente/` (`agent_settings`, admins only) | test chat at the root («Chat»), `probar/enviar/`, `personalidad/`, `plantillas/` (+ `nueva/`, `sincronizar/`, `<pk>/` with `enviar/`, `duplicar/`, `eliminar/`), `configuracion/` (Meta credentials + webhook, two forms told apart by a hidden `form` field) — views in `agent/settings_views.py` and `agent/template_views.py` |
 | `/notificaciones/` (`notifications`) | `` (listado), `contador/`, `recientes/`, `leer-todas/`, `preferencias/`, `push/suscribir/`, `push/baja/`, `<id>/abrir|leer|descartar/`; además `/sw.js` y `/manifest.webmanifest` en la raíz |
 | `/facturacion/` (`billing`) | `nueva/`, `pendientes/`, `<pk>/` (`emitir/`, `anular/`, `cobrar/`, `procedimientos/`, `eliminar/`) |
+| `/compras/` (`purchases`) | `` (bandeja: por revisar / confirmados / todos), `subir/`, `<id>/` (revisión), `<id>/archivo/`, `<id>/releer/`, `<id>/reabrir/`, `<id>/eliminar/`, `proveedores/` (+ `nuevo/`, `<id>/editar/`, `<id>/eliminar/`) |
 | `/exportaciones/` (`exports`, admins only) | `` (historial), `paciente/<id>/crear/` (POST), `clinica/crear/` (contraseña + 2FA), `<uuid>/descargar/` |
 | `/clinico/` (`clinical`) | `procedimientos/` (listado global) + `nuevo/`, `<id>/` (detalle), `visitas/` (listado global) + `nueva/` (elegir paciente) + `<id>/` (detalle), `adjuntos/<uuid>/`, `consentimientos/<uuid>/firma/` |
 | `/ficha/` (`intake`, **public, no session**) | `<token>/` (the patient's form), `gracias/` — views in `clinical/public_views.py` |
@@ -405,6 +407,39 @@ imprescindible:
 - **El PDF no sale a la red** (plantilla autocontenida, `URLFetcher` solo `data:`); si falla, la exportación falla.
   La imagen necesita `libpango` y una fuente (están en el `Dockerfile`); los tests de PDF requieren WeasyPrint.
 - **Pendiente**: CSV, FHIR, importador y nombre amigable del fichero al descargar.
+
+### Compras y lectura automática (`purchases`)
+
+Facturas, abonos, tickets y albaranes que la clínica recibe de sus proveedores. Se suben (PDF o foto, varios a la
+vez), Claude los lee y quedan **por revisar** con el archivo al lado. Reglas:
+
+- **El OCR propone, una persona confirma.** Estados `uploaded → processing → review → confirmed` (`failed` si no se
+  pudo leer: se relee o se rellena a mano). No hay autoaprobación. Confirmado no se edita: se reabre (`ChangeLog`).
+  Solo factura, abono y ticket cuentan como gasto (`EXPENSE_KINDS`); el albarán y el presupuesto se guardan sin sumar.
+- **Motor traído de facturia** (`purchases/extraction/`, mismo diseño: `Extractor` genérico, `messages.parse` con
+  salida estructurada, prompt de sistema cacheado). **Haiku 5.5 lee; Sonnet 5.5 entra de respaldo** si Haiku falla o
+  rechaza, si la confianza baja de `EXTRACTION_FALLBACK_CONFIDENCE` o si la validación encuentra errores que otro
+  modelo podría leer mejor (`model_fixable`: total que no cuadra, dígito de control del NIF…). Los errores pasajeros
+  (429, timeout, caída) no van a Sonnet: la tarea `extract_purchase_document` reintenta (1, 2, 4, 8, 16 min) y luego
+  deja `failed`. Si se corrige algo del motor que también aplique a facturia, llevarlo allí.
+- **Validación determinista** (`purchases/validation.py`), la misma sobre lo leído y sobre lo que guarda la persona:
+  cuadre base + IVA + recargo − retención = total, cuota de cada tipo, tipos habituales, fechas, NIF del proveedor
+  (dígito de control, `purchases/tax_id.py`), que el emisor no sea la propia clínica (`Clinic.nif`) y duplicados
+  (mismo NIF + número en la clínica bloquea la confirmación; mismo archivo, por SHA-256, bloquea la subida).
+- **El archivo, como los clínicos:** bucket privado (`clinical_media`), prefijo `purchase-docs/`, clave UUID (el nombre
+  original no se guarda: «albaran_maria_garcia.pdf» es un dato personal), solo la clave en la base, servido por
+  `purchases:document-file` con URL firmada, `no-store`, `no-referrer` y `AccessLog`. Tipo por contenido; las fotos se
+  guardan **sin metadatos** (GPS, teléfono). Sin HEIC (el navegador del iPhone ya sube JPEG).
+- **Privacidad.** No es capa clínica, pero un albarán de ortopedia puede llevar el nombre del paciente, y el documento
+  viaja a Anthropic. El prompt prohíbe copiar datos de pacientes a otros campos; `lines`, `notes` y `extraction_notes`
+  van como `sensitive` en la auditoría; `ExtractionRun` no guarda contenido ni respuesta, solo metadatos. Anthropic
+  debe figurar como encargado del tratamiento de la clínica.
+- **Acceso:** cualquier usuario con clínica (staff y admins); otra clínica es 404; sin API REST, el agente no llega.
+- **Sin `ANTHROPIC_API_KEY`** todo funciona salvo la lectura: el documento queda `failed` y se rellena a mano.
+- **Coste:** `ExtractionRun.cost_usd` (estimado con `purchases/extraction/pricing.py`) por clínica, en el admin. Haiku
+  cobra más por encima de 100K tokens de entrada: por eso `EXTRACTION_MAX_PAGES` (20).
+- **Pendiente (fase C2):** pedidos y albaranes enlazados a su factura (el esquema ya reconoce albaranes), edición de
+  líneas, libros registro de facturas recibidas para la gestoría.
 
 ### Agent personality (`agent.AgentProfile`)
 
@@ -864,11 +899,17 @@ VAPID_PRIVATE_KEY=
 VAPID_CLAIMS_EMAIL=            # generic service mailbox, not a person's
 CACHE_REDIS_URL=               # default: REDIS_URL on DB 3
 EXPORT_RETENTION_DAYS=7        # días que un ZIP de exportación se conserva en el bucket
+ANTHROPIC_API_KEY=             # lectura automática de compras; vacío = se rellenan a mano (web y celery)
+EXTRACTION_MODEL=claude-haiku-5-5
+EXTRACTION_FALLBACK_MODEL=claude-sonnet-5-5
+EXTRACTION_FALLBACK_CONFIDENCE=0.80
+EXTRACTION_MAX_PAGES=20
+PURCHASE_UPLOAD_MAX_MB=15
 ```
 
 Clinical photo storage (Cloudflare R2, private bucket — the `clinical_media`
 backend). **Required in production**: without these, lesion photos, consent
-signatures and WhatsApp attachments (`ChatAttachment`) all fail to upload:
+signatures, WhatsApp attachments (`ChatAttachment`) and purchase documents (`purchases`) all fail to upload:
 ```
 R2_ACCESS_KEY_ID=
 R2_SECRET_ACCESS_KEY=

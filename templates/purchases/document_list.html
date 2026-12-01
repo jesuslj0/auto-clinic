@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% load patient_extras %}
+
+{% block title %}Compras · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
+{% block page_heading %}Compras{% endblock %}
+{% block page_subheading %}<p class="hidden truncate text-sm text-content-subtle sm:block">Facturas, tickets y albaranes de proveedores</p>{% endblock %}
+
+{% block page_actions %}
+<a href="{% url 'purchases:supplier-list' %}" class="btn-secondary max-sm:px-3">
+    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12" />
+    </svg>
+    <span class="hidden sm:inline">Proveedores</span>
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+    {% include 'purchases/_upload_dropzone.html' %}
+
+    {% if unpaid.count %}
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-surface px-5 py-4 shadow-soft ring-1 ring-line sm:px-6">
+        <p class="text-sm text-content-muted">
+            <span class="font-semibold text-content">{{ unpaid.count }} documento{{ unpaid.count|pluralize }}</span>
+            confirmado{{ unpaid.count|pluralize }} sin pagar · <span class="font-semibold text-content">{{ unpaid.total|euros }}</span>
+        </p>
+        <a href="{% url 'purchases:document-list' %}?tab=confirmed" class="text-sm font-semibold text-brand-fg hover:underline">Ver confirmados</a>
+    </div>
+    {% endif %}
+
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <nav class="flex gap-1 overflow-x-auto rounded-2xl bg-muted p-1" aria-label="Estado">
+            {% for key, label, count in tabs %}
+            <a href="?tab={{ key }}" class="whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition {% if tab == key %}bg-surface text-content shadow-sm{% else %}text-content-subtle hover:text-content{% endif %}"
+               {% if tab == key %}aria-current="page"{% endif %}>
+                {{ label }} <span class="ml-1 text-xs font-medium text-content-faint">{{ count }}</span>
+            </a>
+            {% endfor %}
+        </nav>
+        <form method="get" class="flex flex-1 flex-wrap gap-2 sm:max-w-xl sm:justify-end">
+            <input type="hidden" name="tab" value="{{ tab }}">
+            {% if filter_supplier %}<input type="hidden" name="supplier" value="{{ filter_supplier.pk }}">{% endif %}
+            <input type="search" name="q" value="{{ q }}" placeholder="Número, proveedor o NIF"
+                   class="min-w-0 flex-1 rounded-xl border border-line-strong bg-surface px-4 py-2 text-sm text-content placeholder-content-faint shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <select name="kind" onchange="this.form.submit()"
+                    class="rounded-xl border border-line-strong bg-surface py-2 pl-3 pr-9 text-sm text-content shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500">
+                <option value="">Todos los tipos</option>
+                {% for value, label in kinds %}<option value="{{ value }}" {% if kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+        </form>
+    </div>
+
+    {% if filter_supplier %}
+    <p class="text-sm text-content-muted">
+        Documentos de <span class="font-semibold text-content">{{ filter_supplier.name }}</span> ·
+        <a href="?tab={{ tab }}" class="font-semibold text-brand-fg hover:underline">quitar filtro</a>
+    </p>
+    {% endif %}
+
+    {% include 'purchases/_document_table.html' %}
+</div>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% load purchase_extras %}
+{% comment %}
+Un campo de la revisión. Si el OCR lo leyó con dudas, el borde y una nota lo dicen;
+si la validación encontró algo en ese campo, el borde va en rojo.
+Parámetros: `field`, `span` (clases de rejilla), `hint`.
+{% endcomment %}
+{% with conf=field_confidence|get_item:field.name field_issues=issues_by_field|get_item:field.name %}
+{% with level=conf|confidence_level %}
+<div{% if span %} class="{{ span }}"{% endif %}>
+    <label for="{{ field.id_for_label }}" class="mb-1.5 flex items-center justify-between gap-2 text-sm font-medium text-content-muted">
+        <span>{{ field.label }}</span>
+        {% if level == 'low' or level == 'mid' %}
+        <span class="rounded-full px-2 py-0.5 text-[11px] font-semibold {% if level == 'low' %}bg-danger-soft text-danger{% else %}bg-warning-soft text-warning{% endif %}"
+              title="Confianza de la lectura automática">{% if level == 'low' %}Leído con dudas{% else %}Revisar{% endif %}</span>
+        {% endif %}
+    </label>
+    <div class="{% if field.errors or field_issues %}[&_input]:border-danger [&_select]:border-danger{% elif level == 'low' %}[&_input]:border-warning-line [&_select]:border-warning-line{% endif %}">
+        {{ field }}
+    </div>
+    {% if field.errors %}
+    <p class="mt-1.5 text-xs text-danger">{{ field.errors|join:", " }}</p>
+    {% elif hint %}
+    <p class="mt-1.5 text-xs text-content-faint">{{ hint }}</p>
+    {% endif %}
+</div>
+{% endwith %}{% endwith %}
