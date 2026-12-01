@@ -435,6 +435,8 @@ vez), Claude los lee y quedan **por revisar** con el archivo al lado. Reglas:
   van como `sensitive` en la auditoría; `ExtractionRun` no guarda contenido ni respuesta, solo metadatos. Anthropic
   debe figurar como encargado del tratamiento de la clínica.
 - **Acceso:** cualquier usuario con clínica (staff y admins); otra clínica es 404; sin API REST, el agente no llega.
+  En la barra lateral, «Facturación» es un grupo desplegable (como «Configuración») con Facturas, Compras, Pedidos
+  y Proveedores; cada uno tiene su `section` (`billing`, `purchases`, `purchase_orders`, `suppliers`).
 - **Sin `ANTHROPIC_API_KEY`** todo funciona salvo la lectura: el documento queda `failed` y se rellena a mano.
 - **Coste:** `ExtractionRun.cost_usd` (estimado con `purchases/extraction/pricing.py`) por clínica, en el admin. Haiku
   cobra más por encima de 100K tokens de entrada: por eso `EXTRACTION_MAX_PAGES` (20).

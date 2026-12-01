@@ -57,18 +57,50 @@ realmente es.{% endcomment %}
         <span data-chat-unread-count>{{ chat_unread_total|default:0 }}</span><span class="sr-only"> sin leer</span>
     </span>
 </a>
-<a href="{% url 'billing:invoice-list' %}" title="Facturación" class="sidebar-link group flex items-center gap-3 rounded-xl border px-4 py-3 transition {% if section == 'billing' %}border-brand-line bg-brand-soft{% else %}border-transparent text-content-muted hover:border-brand-line hover:bg-brand-soft hover:text-brand-fg{% endif %}">
-    <svg class="h-5 w-5 flex-shrink-0 {% if section == 'billing' %}text-brand-fg{% else %}text-content-faint group-hover:text-brand-fg{% endif %}" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z" />
-    </svg>
-    <span class="sidebar-label{% if section == 'billing' %} bg-brand-gradient bg-clip-text font-semibold text-transparent{% endif %}">Facturación</span>
-</a>
-<a href="{% url 'purchases:document-list' %}" title="Compras" class="sidebar-link group flex items-center gap-3 rounded-xl border px-4 py-3 transition {% if section == 'purchases' %}border-brand-line bg-brand-soft{% else %}border-transparent text-content-muted hover:border-brand-line hover:bg-brand-soft hover:text-brand-fg{% endif %}">
-    <svg class="h-5 w-5 flex-shrink-0 {% if section == 'purchases' %}text-brand-fg{% else %}text-content-faint group-hover:text-brand-fg{% endif %}" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m3.75 9v6m3-3H9m1.5-12H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
-    </svg>
-    <span class="sidebar-label{% if section == 'purchases' %} bg-brand-gradient bg-clip-text font-semibold text-transparent{% endif %}">Compras</span>
-</a>
+{% comment %}«Facturación» es un grupo, como «Configuración»: lo que la clínica cobra
+(facturas a pacientes) y lo que paga (compras: documentos de proveedores, pedidos y
+proveedores). Cada apartado tiene su propia `section`.{% endcomment %}
+{% with billing_sections='billing purchases purchase_orders suppliers' %}
+<div x-data="{ open: {% if section in billing_sections %}true{% else %}false{% endif %}, active: {% if section in billing_sections %}true{% else %}false{% endif %} }" class="space-y-1">
+    <button type="button" @click="open = !open" :aria-expanded="open ? 'true' : 'false'" aria-controls="sidebar-billing" title="Facturación"
+            class="sidebar-link flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition {% if section in billing_sections %}sidebar-group-open{% else %}sidebar-group-idle{% endif %}"
+            :class="{ 'sidebar-group-open': open, 'sidebar-group-active': !open && active, 'sidebar-group-idle': !open && !active }">
+        <svg class="sidebar-group-icon h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z" />
+        </svg>
+        <span class="sidebar-label sidebar-group-label">Facturación</span>
+        <svg class="sidebar-chevron ml-auto h-4 w-4 flex-shrink-0 text-content-faint transition-transform duration-200" :class="{ 'rotate-180': open }" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+        </svg>
+    </button>
+    <div id="sidebar-billing" x-show="open" x-collapse {% if section in billing_sections %}{% else %}x-cloak {% endif %}class="sidebar-subnav space-y-1">
+        <a href="{% url 'billing:invoice-list' %}" title="Facturas" class="sidebar-link group flex items-center gap-3 rounded-xl border px-4 py-2.5 transition {% if section == 'billing' %}border-brand-line bg-brand-soft{% else %}border-transparent text-content-muted hover:border-brand-line hover:bg-brand-soft hover:text-brand-fg{% endif %}">
+            <svg class="h-5 w-5 flex-shrink-0 {% if section == 'billing' %}text-brand-fg{% else %}text-content-faint group-hover:text-brand-fg{% endif %}" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 14.25l6-6m4.5-3.493V21.75l-3.75-1.5-3.75 1.5-3.75-1.5-3.75 1.5V4.757c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0111.186 0c1.1.128 1.907 1.077 1.907 2.185zM9.75 9h.008v.008H9.75V9zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm4.125 4.5h.008v.008h-.008V13.5zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+            </svg>
+            <span class="sidebar-label{% if section == 'billing' %} bg-brand-gradient bg-clip-text font-semibold text-transparent{% endif %}">Facturas</span>
+        </a>
+        <a href="{% url 'purchases:document-list' %}" title="Compras" class="sidebar-link group flex items-center gap-3 rounded-xl border px-4 py-2.5 transition {% if section == 'purchases' %}border-brand-line bg-brand-soft{% else %}border-transparent text-content-muted hover:border-brand-line hover:bg-brand-soft hover:text-brand-fg{% endif %}">
+            <svg class="h-5 w-5 flex-shrink-0 {% if section == 'purchases' %}text-brand-fg{% else %}text-content-faint group-hover:text-brand-fg{% endif %}" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m3.75 9v6m3-3H9m1.5-12H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+            </svg>
+            <span class="sidebar-label{% if section == 'purchases' %} bg-brand-gradient bg-clip-text font-semibold text-transparent{% endif %}">Compras</span>
+        </a>
+        <a href="{% url 'purchases:order-list' %}" title="Pedidos" class="sidebar-link group flex items-center gap-3 rounded-xl border px-4 py-2.5 transition {% if section == 'purchase_orders' %}border-brand-line bg-brand-soft{% else %}border-transparent text-content-muted hover:border-brand-line hover:bg-brand-soft hover:text-brand-fg{% endif %}">
+            <svg class="h-5 w-5 flex-shrink-0 {% if section == 'purchase_orders' %}text-brand-fg{% else %}text-content-faint group-hover:text-brand-fg{% endif %}" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12" />
+            </svg>
+            <span class="sidebar-label{% if section == 'purchase_orders' %} bg-brand-gradient bg-clip-text font-semibold text-transparent{% endif %}">Pedidos</span>
+        </a>
+        <a href="{% url 'purchases:supplier-list' %}" title="Proveedores" class="sidebar-link group flex items-center gap-3 rounded-xl border px-4 py-2.5 transition {% if section == 'suppliers' %}border-brand-line bg-brand-soft{% else %}border-transparent text-content-muted hover:border-brand-line hover:bg-brand-soft hover:text-brand-fg{% endif %}">
+            <svg class="h-5 w-5 flex-shrink-0 {% if section == 'suppliers' %}text-brand-fg{% else %}text-content-faint group-hover:text-brand-fg{% endif %}" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35m0 0a3.001 3.001 0 003.75-.615A2.993 2.993 0 009.75 9.75c.896 0 1.7-.393 2.25-1.016a2.993 2.993 0 002.25 1.016c.896 0 1.7-.393 2.25-1.016a3.001 3.001 0 003.75.614m-16.5 0a3.004 3.004 0 01-.621-4.72L4.318 3.44A1.5 1.5 0 015.378 3h13.243a1.5 1.5 0 011.06.44l1.19 1.189a3 3 0 01-.621 4.72m-13.5 8.65h3.75a.75.75 0 00.75-.75V13.5a.75.75 0 00-.75-.75H6.75a.75.75 0 00-.75.75v3.75c0 .415.336.75.75.75z" />
+            </svg>
+            <span class="sidebar-label{% if section == 'suppliers' %} bg-brand-gradient bg-clip-text font-semibold text-transparent{% endif %}">Proveedores</span>
+        </a>
+    </div>
+</div>
+{% endwith %}
 {% comment %}«Agente WhatsApp» es un solo enlace: sus apartados (Chat, Personalidad, Plantillas,
 Configuración) ya se ven como pestañas dentro de la página (`agent/settings/_layout.html`).{% endcomment %}
 <a href="{% url 'agent_settings:test' %}" title="Agente WhatsApp" class="sidebar-link group flex items-center gap-3 rounded-xl border px-4 py-3 transition {% if section == 'agent' %}border-brand-line bg-brand-soft{% else %}border-transparent text-content-muted hover:border-brand-line hover:bg-brand-soft hover:text-brand-fg{% endif %}">

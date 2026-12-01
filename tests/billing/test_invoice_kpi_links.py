@@ -31,7 +31,10 @@ def _card(body, title):
     Busca hacia atrás desde el título la última apertura de `<a>` o `<div>` que
     lleve el `rounded-3xl` de las tarjetas: eso distingue la tarjeta de los
     envoltorios internos, y sirve igual para las clicables y las que no lo son.
+
+    Solo dentro de `<main>`: la barra lateral también dice «Facturas».
     """
+    body = body[body.index('<main'):]
     i = body.index(f'>{title}<')
     opens = [m for m in re.finditer(r'<(a|div)\s[^>]*rounded-3xl[^>]*>', body[:i])]
     assert opens, f'no se encontró la tarjeta de {title!r}'

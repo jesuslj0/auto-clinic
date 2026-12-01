@@ -341,6 +341,7 @@ class DocumentDeleteView(DocumentActionView):
 # ---------------------------------------------------------------------------
 
 class SupplierListView(ClinicMemberMixin, ListView):
+    section = 'suppliers'
     template_name = 'purchases/supplier_list.html'
     context_object_name = 'suppliers'
     paginate_by = 50
@@ -369,6 +370,7 @@ class SupplierListView(ClinicMemberMixin, ListView):
 
 
 class SupplierFormView(ClinicMemberMixin, View):
+    section = 'suppliers'
     template_name = 'purchases/supplier_form.html'
 
     def get_supplier(self, pk):
@@ -422,6 +424,7 @@ ORDER_TABS = {
 
 
 class OrderMixin(ClinicMemberMixin):
+    section = 'purchase_orders'
     def get_order(self, pk):
         return get_object_or_404(
             PurchaseOrder.objects.select_related('supplier', 'clinic'), pk=pk, clinic=self.clinic,

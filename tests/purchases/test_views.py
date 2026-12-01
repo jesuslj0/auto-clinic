@@ -224,3 +224,27 @@ class TestSuppliers:
         confirm_document(review_document, admin_user)
         html = web.get(reverse('purchases:supplier-list')).content.decode()
         assert 'Ortopedia Ejemplo SL' in html and '121,00' in html
+
+
+class TestSidebar:
+    """«Facturación» es un grupo desplegable con facturas y compras, como «Configuración»."""
+
+    @pytest.mark.parametrize('url_name, label', [
+        ('billing:invoice-list', 'Facturas'),
+        ('purchases:document-list', 'Compras'),
+        ('purchases:order-list', 'Pedidos'),
+        ('purchases:supplier-list', 'Proveedores'),
+    ])
+    def test_group_opens_on_each_page_and_marks_it(self, web, url_name, label):
+        html = web.get(reverse(url_name)).content.decode()
+        assert 'aria-controls="sidebar-billing"' in html
+        for name in ('billing:invoice-list', 'purchases:document-list', 'purchases:order-list', 'purchases:supplier-list'):
+            assert f'href="{reverse(name)}"' in html
+        # Abierto (sin x-cloak) y con el apartado actual resaltado.
+        assert 'id="sidebar-billing" x-show="open" x-collapse class=' in html
+        active = f'title="{label}" class="sidebar-link group flex items-center gap-3 rounded-xl border px-4 py-2.5 transition border-brand-line bg-brand-soft"'
+        assert active in html
+
+    def test_group_is_closed_elsewhere(self, web):
+        html = web.get(reverse('patients:list')).content.decode()
+        assert 'id="sidebar-billing" x-show="open" x-collapse x-cloak' in html
