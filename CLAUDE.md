@@ -420,7 +420,11 @@ aún). Reglas:
   añadir el QR, el registro de eventos y la declaración responsable del fabricante.
 - **Facturar en un clic (B):** «Facturar (n)» en la visita (`clinical:visit-detail`) y en la cita
   (`dashboard/appointment_manage.html`) crea un borrador con los procedimientos aún sin facturar de esa visita / de
-  las visitas de esa cita (`billing/delivery_views.py`).
+  las visitas de esa cita (`billing/delivery_views.py`). El **detalle del procedimiento** (`clinical:procedure-detail`)
+  tiene su bloque «Facturación»: sin facturar → «Facturar este procedimiento» (`billing:invoice-from-procedure`),
+  «Facturar toda la visita (n)» o «Añadir a este borrador» (borradores del paciente); en un borrador → ir a él o
+  quitarlo; emitida → número, estado de cobro, factura y PDF. Añadir/quitar vuelven a la página de origen con `next`
+  validado (`_safe_next`). Enseña también los demás procedimientos de la visita con su estado.
 - **PDF (`billing/pdf.py`, WeasyPrint):** sale de lo congelado (`lines`, desglose, copias de emisor y destinatario;
   las facturas anteriores a la base fiscal usan los datos de la clínica). Borrador = marca «BORRADOR — sin
   validez». Plantilla autocontenida y `URLFetcher` solo `data:`, como `exports/pdf.py`. Cada PDF deja `AccessLog`

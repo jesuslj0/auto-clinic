@@ -376,11 +376,35 @@ class ProcedureDetailView(AccessLogMixin, LoginRequiredMixin, DetailView):
         return self.object.visit.episode.history.patient
 
     def get_context_data(self, **kwargs):
+        from billing.filters import invoices_for
+        from billing.models import PatientInvoice
+
         context = super().get_context_data(**kwargs)
         procedure = self.object
+        patient = procedure.visit.episode.history.patient
+        # Los demás procedimientos de la misma visita: decidir si se factura este
+        # suelto o la visita entera es la pregunta que se hace aquí.
+        siblings = list(
+            procedures_for(self.request.user)
+            .filter(visit=procedure.visit).exclude(pk=procedure.pk)
+            .select_related('invoice').order_by('performed_at', 'id')
+        )
+        invoice = None
+        if procedure.invoice_id:
+            invoice = invoices_for(self.request.user).with_collection().filter(pk=procedure.invoice_id).first()
+        drafts = []
+        if procedure.invoice_id is None:
+            drafts = list(
+                invoices_for(self.request.user)
+                .filter(patient=patient, status=PatientInvoice.Status.DRAFT).order_by('-created_at')[:5]
+            )
         context.update({
             'section': 'procedures',
-            'patient': procedure.visit.episode.history.patient,
+            'patient': patient,
             'visit': procedure.visit,
+            'siblings': siblings,
+            'visit_unbilled': sum(1 for p in siblings if p.invoice_id is None) + (procedure.invoice_id is None),
+            'invoice': invoice,
+            'drafts': drafts,
         })
         return context

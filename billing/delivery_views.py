@@ -76,6 +76,24 @@ class InvoiceFromVisitView(_ClinicPost):
         return _draft_with(request, visit.episode.history.patient, procedures)
 
 
+class InvoiceFromProcedureView(_ClinicPost):
+    """Borrador con un solo procedimiento (desde su página de detalle)."""
+
+    def post(self, request, pk):
+        from billing.forms import pending_for_patient
+        from clinical.models import PerformedProcedure
+
+        procedure = get_object_or_404(
+            PerformedProcedure.objects.select_related('visit__episode__history__patient'),
+            pk=pk, visit__episode__history__patient__clinic=request.user.clinic,
+        )
+        patient = procedure.visit.episode.history.patient
+        if not pending_for_patient(request.user, patient).filter(pk=procedure.pk).exists():
+            messages.info(request, 'Este procedimiento ya está en una factura.')
+            return redirect('clinical:procedure-detail', pk=procedure.pk)
+        return _draft_with(request, patient, [procedure])
+
+
 class InvoiceFromAppointmentView(_ClinicPost):
     def post(self, request, pk):
         from appointments.models import Appointment

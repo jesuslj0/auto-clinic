@@ -81,6 +81,10 @@ urlpatterns = [
         '<int:pk>/enlaces/<int:link_id>/anular/',
         delivery_views.InvoiceShareRevokeView.as_view(), name='invoice-share-revoke',
     ),
+    path(
+        'desde-procedimiento/<int:pk>/',
+        delivery_views.InvoiceFromProcedureView.as_view(), name='invoice-from-procedure',
+    ),
     path('desde-visita/<int:pk>/', delivery_views.InvoiceFromVisitView.as_view(), name='invoice-from-visit'),
     path('desde-cita/<uuid:pk>/', delivery_views.InvoiceFromAppointmentView.as_view(), name='invoice-from-appointment'),
     path('libro/', fiscal_views.IssuedLedgerView.as_view(), name='ledger'),

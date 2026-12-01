@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load billing_extras %}
+{% load billing_extras patient_extras %}
 
 {% block title %}{{ procedure.frozen_service_name }} · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
 {% block page_heading %}Procedimiento{% endblock %}
@@ -70,21 +70,106 @@ Solo lectura: un importe registrado no se corrige, se da de baja y se registra o
                     {% endif %}
                 </dd>
             </div>
-            <div class="sm:col-span-2">
-                <dt class="text-xs font-medium uppercase tracking-wide text-content-faint">Facturación</dt>
-                <dd class="mt-1">
-                    {% if procedure.invoice_id %}
-                    <a href="{% url 'billing:invoice-detail' procedure.invoice_id %}"
-                       class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition hover:opacity-75 {{ procedure.invoice.status|invoice_status_badge }}">
-                        {{ procedure.invoice.status|invoice_status_icon:"h-3.5 w-3.5" }}
-                        {{ procedure.invoice.number|default:'Borrador' }}
-                    </a>
-                    {% else %}
-                    <span class="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning">Sin facturar</span>
-                    {% endif %}
-                </dd>
-            </div>
         </dl>
     </section>
+
+    {# ================= Facturación ===================================== #}
+    <section class="rounded-3xl bg-surface p-6 shadow-soft ring-1 ring-line">
+        <h2 class="text-sm font-semibold text-content">Facturación</h2>
+
+        {% if invoice %}
+        {# --- Ya está en una factura (borrador o emitida) --- #}
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="{% url 'billing:invoice-detail' invoice.pk %}"
+                   class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition hover:opacity-75 {{ invoice.status|invoice_status_badge }}">
+                    {{ invoice.status|invoice_status_icon:"h-3.5 w-3.5" }}
+                    {{ invoice.number|default:'Borrador' }}
+                </a>
+                {% if invoice.is_issued %}
+                <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold {{ invoice.payment_state|payment_state_badge }}">
+                    {{ invoice.payment_state|payment_state_label }}
+                </span>
+                <span class="text-xs text-content-subtle">Emitida el {{ invoice.issued_at|date:"j M Y" }} · total {{ invoice.total|euros }}</span>
+                {% else %}
+                <span class="text-xs text-content-subtle">Todavía sin emitir · total del borrador {{ invoice.total|euros }}</span>
+                {% endif %}
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <a href="{% url 'billing:invoice-detail' invoice.pk %}" class="btn-secondary px-3 py-2 text-sm">{% if invoice.is_draft %}Ir al borrador{% else %}Ver factura{% endif %}</a>
+                <a href="{% url 'billing:invoice-pdf' invoice.pk %}" target="_blank" rel="noopener" class="btn-secondary px-3 py-2 text-sm">PDF</a>
+                {% if invoice.is_draft %}
+                <form method="post" action="{% url 'billing:invoice-procedure' invoice.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="remove">
+                    <input type="hidden" name="procedure" value="{{ procedure.pk }}">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" class="btn-secondary px-3 py-2 text-sm text-danger">Quitar del borrador</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+
+        {% else %}
+        {# --- Sin facturar --- #}
+        <p class="mt-2 text-sm text-content-subtle">
+            <span class="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-semibold text-warning">Sin facturar</span>
+            Crea una factura solo con este procedimiento{% if visit_unbilled > 1 %}, con toda la visita{% endif %}{% if drafts %} o añádelo a un borrador de {{ patient.first_name|default:patient }}{% endif %}.
+        </p>
+        <div class="mt-4 flex flex-wrap gap-2">
+            <form method="post" action="{% url 'billing:invoice-from-procedure' procedure.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn-primary">Facturar este procedimiento</button>
+            </form>
+            {% if visit_unbilled > 1 %}
+            <form method="post" action="{% url 'billing:invoice-from-visit' visit.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="btn-secondary">Facturar toda la visita ({{ visit_unbilled }})</button>
+            </form>
+            {% endif %}
+        </div>
+        {% if drafts %}
+        <ul class="mt-4 divide-y divide-line rounded-2xl ring-1 ring-line">
+            {% for draft in drafts %}
+            <li class="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <a href="{% url 'billing:invoice-detail' draft.pk %}" class="min-w-0 truncate text-content hover:text-brand-fg">
+                    Borrador del {{ draft.created_at|date:"j M Y" }} <span class="text-content-subtle">· {{ draft.total|euros }}</span>
+                </a>
+                <form method="post" action="{% url 'billing:invoice-procedure' draft.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="add">
+                    <input type="hidden" name="procedure" value="{{ procedure.pk }}">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button type="submit" class="btn-outlined px-3 py-1.5 text-xs">Añadir a este borrador</button>
+                </form>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        {% endif %}
+    </section>
+
+    {# ================= El resto de la visita ============================ #}
+    {% if siblings %}
+    <section class="overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+        <h2 class="border-b border-line px-6 py-4 text-sm font-semibold text-content">Otros procedimientos de esta visita</h2>
+        <ul class="divide-y divide-line">
+            {% for other in siblings %}
+            <li class="flex items-center justify-between gap-3 px-6 py-3 text-sm">
+                <a href="{% url 'clinical:procedure-detail' other.pk %}" class="min-w-0 truncate font-medium text-content hover:text-brand-fg">{{ other.frozen_service_name }}</a>
+                <span class="flex flex-shrink-0 items-center gap-3">
+                    {% if other.invoice_id %}
+                    <a href="{% url 'billing:invoice-detail' other.invoice_id %}" class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold {{ other.invoice.status|invoice_status_badge }}">{{ other.invoice.number|default:'Borrador' }}</a>
+                    {% else %}
+                    <span class="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-semibold text-warning">Sin facturar</span>
+                    {% endif %}
+                    <span class="font-semibold tabular-nums text-content">{{ other.frozen_price|euros }}</span>
+                </span>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
 </div>
 {% endblock %}

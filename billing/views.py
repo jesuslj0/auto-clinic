@@ -620,7 +620,9 @@ class InvoiceProcedureView(InvoiceActionMixin):
         else:
             messages.error(request, 'Acción no reconocida.')
 
-        return redirect('billing:invoice-detail', pk=invoice.pk)
+        # Al detalle de la factura, salvo que se venga de otra pantalla (`next`
+        # validado), como el detalle del procedimiento.
+        return self.back(request)
 
 
 class InvoicePaymentCreateView(InvoiceActionMixin):

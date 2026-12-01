@@ -195,3 +195,59 @@ class TestIssuedLedger:
     def test_sidebar_has_one_ledgers_link(self, web):
         html = web.get(reverse('billing:ledger')).content.decode()
         assert html.count('title="Libros registro"') == 2   # escritorio y móvil
+
+
+class TestProcedureDetailBilling:
+    """El detalle de un procedimiento permite facturarlo según en qué estado esté."""
+
+    def _url(self, procedure):
+        return reverse('clinical:procedure-detail', args=[procedure.pk])
+
+    def test_unbilled_offers_its_own_invoice_and_the_whole_visit(self, web, visit_a, service_a, procedure_a):
+        PerformedProcedure.objects.create(visit=visit_a, service=service_a)
+        html = web.get(self._url(procedure_a)).content.decode()
+        assert 'Facturar este procedimiento' in html and 'Facturar toda la visita (2)' in html
+        assert 'Otros procedimientos de esta visita' in html
+
+    def test_invoice_just_this_one(self, web, visit_a, service_a, procedure_a):
+        other = PerformedProcedure.objects.create(visit=visit_a, service=service_a)
+        response = web.post(reverse('billing:invoice-from-procedure', args=[procedure_a.pk]))
+        invoice = PatientInvoice.objects.get()
+        assert response['Location'] == reverse('billing:invoice-detail', args=[invoice.pk])
+        assert list(invoice.procedures.all()) == [procedure_a]
+        other.refresh_from_db()
+        assert other.invoice is None
+
+    def test_already_invoiced_is_not_invoiced_twice(self, web, procedure_a, issued_invoice_a):
+        web.post(reverse('billing:invoice-from-procedure', args=[procedure_a.pk]))
+        assert PatientInvoice.objects.count() == 1
+
+    def test_add_to_existing_draft_and_come_back(self, web, procedure_a, draft_invoice_a):
+        html = web.get(self._url(procedure_a)).content.decode()
+        assert 'Añadir a este borrador' in html
+        response = web.post(reverse('billing:invoice-procedure', args=[draft_invoice_a.pk]), {
+            'action': 'add', 'procedure': procedure_a.pk, 'next': self._url(procedure_a),
+        })
+        assert response['Location'] == self._url(procedure_a)
+        procedure_a.refresh_from_db()
+        assert procedure_a.invoice == draft_invoice_a
+
+    def test_in_a_draft_it_can_be_taken_out(self, web, procedure_a, draft_invoice_a):
+        draft_invoice_a.add_procedure(procedure_a)
+        html = web.get(self._url(procedure_a)).content.decode()
+        assert 'Quitar del borrador' in html and 'Ir al borrador' in html
+        web.post(reverse('billing:invoice-procedure', args=[draft_invoice_a.pk]), {
+            'action': 'remove', 'procedure': procedure_a.pk, 'next': self._url(procedure_a),
+        })
+        procedure_a.refresh_from_db()
+        assert procedure_a.invoice is None
+
+    def test_issued_shows_invoice_payment_state_and_pdf(self, web, procedure_a, issued_invoice_a):
+        html = web.get(self._url(procedure_a)).content.decode()
+        assert issued_invoice_a.number in html and 'Impagada' in html
+        assert reverse('billing:invoice-pdf', args=[issued_invoice_a.pk]) in html
+        assert 'Facturar este procedimiento' not in html
+
+    def test_other_clinic_cannot_invoice_it(self, client, admin_user_b, procedure_a):
+        client.force_login(admin_user_b)
+        assert client.post(reverse('billing:invoice-from-procedure', args=[procedure_a.pk])).status_code == 404
