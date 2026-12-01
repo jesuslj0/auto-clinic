@@ -145,11 +145,42 @@ alguien pulsa «Confirmar». Mientras se está leyendo, la página se recarga so
                     {% endif %}
                 </div>
                 {% endif %}
+                {% if form.reception_fields %}
+                <div>
+                    <p class="mb-1.5 text-sm font-medium text-content-muted">Qué llega con este albarán ({{ form.reception_order }})</p>
+                    <div class="overflow-x-auto rounded-xl ring-1 ring-line">
+                        <table class="w-full text-sm">
+                            <thead class="bg-muted text-left text-xs text-content-subtle">
+                                <tr><th class="px-3 py-2 font-medium">Producto</th><th class="px-3 py-2 text-right font-medium">Pedido</th><th class="px-3 py-2 text-right font-medium">Ya recibido</th><th class="w-32 px-3 py-2 text-right font-medium">Llega ahora</th></tr>
+                            </thead>
+                            <tbody class="divide-y divide-line">
+                            {% for line, field in form.reception_fields %}
+                                <tr>
+                                    <td class="px-3 py-2 text-content">{{ line.description }}{% if line.reference %} <span class="text-content-faint">· {{ line.reference }}</span>{% endif %}</td>
+                                    <td class="px-3 py-2 text-right text-content-muted">{{ line.quantity|qty }}</td>
+                                    <td class="px-3 py-2 text-right text-content-muted">{{ line.received_quantity|qty }}</td>
+                                    <td class="px-3 py-1.5 text-right">
+                                        <label class="sr-only" for="{{ field.id_for_label }}">Llega ahora: {{ line.description }}</label>
+                                        <div class="[&_input]:py-1.5 [&_input]:text-right{% if field.errors %} [&_input]:border-danger{% endif %}">{{ field }}</div>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="mt-1.5 text-xs text-content-faint">
+                        {% if doc.order %}Propuesto con las líneas leídas del albarán.{% else %}Es el pedido que cita el albarán: si eliges otro, guarda para ver sus líneas.{% endif %}
+                        Cuenta para el pedido al confirmar: si llega todo, pasa a «recibido»; si no, a «recibido en parte».
+                    </p>
+                </div>
+                {% elif form.order and doc.is_delivery_note %}
+                <p class="text-xs text-content-faint">Elige el pedido y guarda para anotar qué líneas llegan.</p>
+                {% endif %}
                 {% if form.order_complete %}
                 <label class="flex items-center gap-2 text-sm text-content-muted">
                     {{ form.order_complete }} {{ form.order_complete.label }}
                 </label>
-                <p class="-mt-2 text-xs text-content-faint">Al confirmar el albarán, el pedido pasa a «recibido»; si no, a «recibido en parte».</p>
+                <p class="-mt-2 text-xs text-content-faint">Por ejemplo, si el proveedor no va a mandar lo que falta.</p>
                 {% endif %}
                 {% if form.delivery_notes %}
                 <div>
@@ -192,6 +223,7 @@ alguien pulsa «Confirmar». Mientras se está leyendo, la página se recarga so
             </fieldset>
 
             {% if doc.is_editable %}
+            {% include 'purchases/_document_lines.html' %}
             <div class="flex flex-col-reverse gap-2 border-t border-line px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
                 <button type="submit" name="action" value="save" class="btn-secondary">Guardar sin confirmar</button>
                 <button type="submit" name="action" value="confirm" class="btn-primary">Confirmar</button>
@@ -218,9 +250,9 @@ alguien pulsa «Confirmar». Mientras se está leyendo, la página se recarga so
         </section>
         {% endif %}
 
-        {% if doc.lines %}
+        {% if doc.lines and not doc.is_editable %}
         <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6">
-            <h3 class="text-sm font-semibold text-content">Líneas leídas <span class="font-normal text-content-faint">({{ doc.lines|length }})</span></h3>
+            <h3 class="text-sm font-semibold text-content">Líneas <span class="font-normal text-content-faint">({{ doc.lines|length }})</span></h3>
             <div class="mt-3 overflow-x-auto">
                 <table class="w-full text-sm">
                     <thead class="text-left text-xs text-content-subtle"><tr><th class="py-1 font-medium">Descripción</th><th class="py-1 text-right font-medium">Cant.</th><th class="py-1 text-right font-medium">Precio</th><th class="py-1 text-right font-medium">Importe</th></tr></thead>

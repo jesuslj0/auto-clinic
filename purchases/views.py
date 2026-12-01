@@ -8,7 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q, Sum
-from django.http import Http404, HttpResponseRedirect
+from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -20,7 +20,16 @@ from audit.mixins import log_access
 from audit.models import AccessLog
 from core.managers import ProtectedRecordError
 from purchases.extraction.preprocess import PreprocessError
-from purchases.forms import OrderForm, OrderLineFormSet, ReviewForm, SupplierForm, UploadForm
+from purchases.forms import (
+    DocumentLineFormSet,
+    OrderForm,
+    OrderLineFormSet,
+    ReviewForm,
+    SupplierForm,
+    UploadForm,
+    lines_from_formset,
+    lines_initial,
+)
 from purchases.models import PurchaseDocument, PurchaseOrder, Supplier
 from purchases.orders import (
     LinkError,
@@ -195,11 +204,14 @@ class DocumentDetailView(ClinicMemberMixin, View):
 
     template_name = 'purchases/document_detail.html'
 
-    def render_page(self, request, doc, form, status=200):
+    def render_page(self, request, doc, form, status=200, lines_formset=None):
+        if lines_formset is None and doc.is_editable:
+            lines_formset = DocumentLineFormSet(initial=lines_initial(doc), prefix='lines')
         return render(request, self.template_name, {
             'section': self.section,
             'doc': doc,
             'form': form,
+            'lines_formset': lines_formset,
             'issues_by_field': _issues_by_field(doc.issues),
             'field_confidence': _field_confidence(doc),
             'runs': doc.extraction_runs.all()[:5],
@@ -221,24 +233,32 @@ class DocumentDetailView(ClinicMemberMixin, View):
             return redirect('purchases:document-detail', pk=doc.pk)
         confirming = request.POST.get('action') == 'confirm'
         form = ReviewForm(request.POST, instance=doc, clinic=self.clinic, confirming=confirming)
-        if not form.is_valid():
-            return self.render_page(request, doc, form, status=400)
+        # Sin el formset en el POST (un cliente viejo, una prueba) las líneas no se tocan.
+        lines_formset = None
+        if 'lines-TOTAL_FORMS' in request.POST:
+            lines_formset = DocumentLineFormSet(request.POST, prefix='lines')
+        if not form.is_valid() or (lines_formset is not None and not lines_formset.is_valid()):
+            return self.render_page(request, doc, form, status=400, lines_formset=lines_formset)
         doc = form.save(commit=False)
+        if lines_formset is not None:
+            doc.lines = lines_from_formset(lines_formset)
         links = form.links()
+        received = form.received()
         try:
             if confirming:
                 confirm_document(
-                    doc, request.user, links, order_complete=form.cleaned_data.get('order_complete', False),
+                    doc, request.user, links, received=received,
+                    order_complete=form.cleaned_data.get('order_complete', False),
                 )
                 messages.success(request, f'{doc} confirmado.')
                 return redirect(_next_pending_url(doc) or reverse('purchases:document-list'))
-            save_review(doc, links)
+            save_review(doc, links, received)
         except DuplicateDocument as exc:
             form.add_error('document_number', str(exc))
-            return self.render_page(request, doc, form, status=400)
+            return self.render_page(request, doc, form, status=400, lines_formset=lines_formset)
         except LinkError as exc:
             form.add_error(None, str(exc))
-            return self.render_page(request, doc, form, status=400)
+            return self.render_page(request, doc, form, status=400, lines_formset=lines_formset)
         except InvalidState as exc:
             messages.error(request, str(exc))
             return redirect('purchases:document-detail', pk=doc.pk)
@@ -522,10 +542,25 @@ class OrderDetailView(OrderMixin, View):
         if supplier_email:
             subject = f'Pedido {order.number} · {order.clinic.name}'
             mailto = f'mailto:{supplier_email}?subject={quote(subject)}&body={quote(order_mail_body(order))}'
+        lines = list(order.lines.annotate(received_total=Sum(
+            'received_lines__quantity',
+            filter=Q(
+                received_lines__document__status=PurchaseDocument.Status.CONFIRMED,
+                received_lines__document__deleted_at__isnull=True,
+            ),
+        )))
+        show_reception = order.status in (
+            PurchaseOrder.Status.SENT, PurchaseOrder.Status.PARTIAL, PurchaseOrder.Status.RECEIVED,
+        )
         return render(request, self.template_name, {
             'section': self.section,
             'order': order,
-            'lines': order.lines.all(),
+            'lines': lines,
+            'show_reception': show_reception,
+            'manual_incomplete': (
+                order.status == PurchaseOrder.Status.RECEIVED and order.received_manually
+                and any(line.pending_quantity for line in lines)
+            ),
             'delivery_notes': [d for d in documents if d.is_delivery_note],
             'invoices': [d for d in documents if d.is_invoice_like],
             'mailto': mailto,
@@ -570,3 +605,82 @@ class OrderActionView(OrderMixin, View):
         else:
             messages.success(request, message)
         return redirect('purchases:order-detail', pk=order.pk)
+
+
+# ---------------------------------------------------------------------------
+# Libro registro de facturas recibidas
+# ---------------------------------------------------------------------------
+
+LEDGER_PARTS = [('T1', '1.er trimestre'), ('T2', '2.º trimestre'), ('T3', '3.er trimestre'), ('T4', '4.º trimestre'),
+                ('', 'Año completo')] + [
+    (str(m), name) for m, name in enumerate(
+        ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
+         'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'], start=1)
+]
+
+
+class LedgerMixin(ClinicMemberMixin):
+    section = 'purchase_ledger'
+
+    def get_period(self, request):
+        """Periodo pedido, o el trimestre en curso. Uno inválido es un 404, no un 500."""
+        from django.utils import timezone
+
+        from purchases.ledger import Period
+
+        today = timezone.localdate()
+        year = request.GET.get('year') or str(today.year)
+        part = request.GET.get('part')
+        if part is None:
+            part = f'T{(today.month - 1) // 3 + 1}'
+        try:
+            return Period.parse(year, part), int(year), part
+        except (ValueError, TypeError):
+            raise Http404('Periodo no válido.') from None
+
+
+class LedgerView(LedgerMixin, View):
+    template_name = 'purchases/ledger.html'
+
+    def get(self, request):
+        from django.utils import timezone
+
+        from patients.templatetags.patient_extras import euros
+        from purchases import ledger
+
+        period, year, part = self.get_period(request)
+        documents = list(ledger.documents_for(self.clinic, period))
+        rows = ledger.rows_for(documents)
+        summary = ledger.summarize(documents, rows)
+        pending = PurchaseDocument.objects.filter(
+            clinic=self.clinic, kind__in=PurchaseDocument.EXPENSE_KINDS,
+            status__in=[s for s in PurchaseDocument.Status if s != PurchaseDocument.Status.CONFIRMED],
+            issue_date__gte=period.start, issue_date__lt=period.end,
+        ).count()
+        this_year = timezone.localdate().year
+        return render(request, self.template_name, {
+            'section': self.section,
+            'period': period, 'year': year, 'part': part,
+            'years': list(range(this_year, this_year - 6, -1)),
+            'parts': LEDGER_PARTS,
+            'rows': rows, 'summary': summary, 'pending_review': pending,
+            'totals': [
+                ('Facturas', summary.count),
+                ('Base imponible', euros(summary.base)),
+                ('IVA soportado', euros(summary.vat)),
+                ('Retenciones', euros(summary.withholding)),
+                ('Total', euros(summary.total)),
+            ],
+        })
+
+
+class LedgerCsvView(LedgerMixin, View):
+    def get(self, request):
+        from purchases import ledger
+
+        period, _, _ = self.get_period(request)
+        rows = ledger.rows_for(ledger.documents_for(self.clinic, period))
+        response = HttpResponse(ledger.to_csv(rows), content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = f'attachment; filename="facturas-recibidas-{period.label}.csv"'
+        response['Cache-Control'] = 'private, no-store'
+        return response

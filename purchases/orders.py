@@ -10,6 +10,7 @@ El OCR propone los enlaces (`order_reference`, `referenced_delivery_notes`) y un
 persona los confirma en la revisión: aquí solo se calculan candidatos y propuestas,
 y se aplican los que ella elige. Todo cambio va con `save()` uno a uno (auditado).
 """
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -86,18 +87,20 @@ def mark_sent(order) -> PurchaseOrder:
 
 
 def mark_received(order) -> PurchaseOrder:
+    """«Recibido completo» a mano: vale aunque las líneas digan que falta algo."""
     with transaction.atomic():
         order = PurchaseOrder.objects.select_for_update().get(pk=order.pk)
         if not order.is_open:
             raise LinkError('Solo se da por recibido un pedido enviado.')
         order.status = PurchaseOrder.Status.RECEIVED
         order.received_at = timezone.now()
-        order.save(update_fields=['status', 'received_at', 'updated_at'])
+        order.received_manually = True
+        order.save(update_fields=['status', 'received_at', 'received_manually', 'updated_at'])
     return order
 
 
 def reopen_reception(order) -> PurchaseOrder:
-    """Deshace «recibido»: vuelve a esperar entregas (enviado o recibido en parte)."""
+    """«Falta algo»: vuelve a esperar entregas (recibido en parte si ya llegó algo)."""
     with transaction.atomic():
         order = PurchaseOrder.objects.select_for_update().get(pk=order.pk)
         if order.status != PurchaseOrder.Status.RECEIVED:
@@ -107,7 +110,8 @@ def reopen_reception(order) -> PurchaseOrder:
         ).exists()
         order.status = PurchaseOrder.Status.PARTIAL if delivered else PurchaseOrder.Status.SENT
         order.received_at = None
-        order.save(update_fields=['status', 'received_at', 'updated_at'])
+        order.received_manually = False
+        order.save(update_fields=['status', 'received_at', 'received_manually', 'updated_at'])
     return order
 
 
@@ -123,17 +127,19 @@ def cancel_order(order) -> PurchaseOrder:
 
 
 def register_delivery(order, *, complete: bool) -> PurchaseOrder:
-    """Un albarán de este pedido se ha confirmado: recibido en parte o completo."""
+    """Se ha confirmado (o reabierto, o borrado) un albarán de este pedido.
+
+    Con `complete` la persona lo da por recibido aunque falte algo; si no, el estado
+    sale de lo recibido por líneas.
+    """
     order = PurchaseOrder.objects.select_for_update().get(pk=order.pk)
-    if not order.is_open:
-        return order
-    if complete:
+    if complete and order.is_open:
         order.status = PurchaseOrder.Status.RECEIVED
         order.received_at = timezone.now()
-    else:
-        order.status = PurchaseOrder.Status.PARTIAL
-    order.save(update_fields=['status', 'received_at', 'updated_at'])
-    return order
+        order.received_manually = True
+        order.save(update_fields=['status', 'received_at', 'received_manually', 'updated_at'])
+        return order
+    return refresh_order_status(order)
 
 
 def order_mail_body(order) -> str:
@@ -275,3 +281,124 @@ def delivery_notes_base(doc) -> Decimal | None:
     if not notes or any(n.base_amount is None for n in notes):
         return None
     return sum((n.base_amount for n in notes), Decimal('0.00'))
+
+
+# ---------------------------------------------------------------------------
+# Recepción por líneas (C3)
+# ---------------------------------------------------------------------------
+
+def _words(text: str) -> str:
+    import unicodedata
+
+    text = unicodedata.normalize('NFKD', text or '').encode('ascii', 'ignore').decode().lower()
+    return ' '.join(re.findall(r'[a-z0-9]+', text))
+
+
+def _similar(a: str, b: str) -> float:
+    from difflib import SequenceMatcher
+
+    a, b = _words(a), _words(b)
+    if not a or not b:
+        return 0.0
+    if len(a) >= 4 and len(b) >= 4 and (a in b or b in a):
+        return 1.0
+    return SequenceMatcher(None, a, b).ratio()
+
+
+MATCH_THRESHOLD = 0.6
+
+
+def suggest_received(doc, order) -> dict:
+    """{id de línea del pedido: cantidad} que propone la revisión de un albarán.
+
+    - Si ya se anotó algo para este albarán, eso.
+    - Si el OCR leyó líneas, cada línea del pedido toma la cantidad de la línea del
+      albarán que más se le parece (por descripción o referencia); las que no
+      aparecen, 0. Una línea del albarán no se usa dos veces.
+    - Si no se leyó ninguna línea, lo pendiente: lo normal es que llegue lo pedido.
+    """
+    saved = {r.order_line_id: r.quantity for r in doc.received_lines.all()}
+    if saved:
+        return saved
+    order_lines = list(order.lines.all())
+    read = [line for line in (doc.lines or []) if (line.get('description') or '').strip()]
+    if not read:
+        return {line.pk: line.pending_quantity for line in order_lines}
+    out, used = {}, set()
+    for line in order_lines:
+        label = f'{line.reference} {line.description}' if line.reference else line.description
+        best, best_score = None, 0.0
+        for i, candidate in enumerate(read):
+            if i in used:
+                continue
+            score = max(_similar(line.description, candidate['description']),
+                        _similar(label, candidate['description']))
+            if score > best_score:
+                best, best_score = i, score
+        quantity = Decimal('0')
+        if best is not None and best_score >= MATCH_THRESHOLD:
+            used.add(best)
+            try:
+                quantity = Decimal(str(read[best].get('quantity') or '0'))
+            except ArithmeticError:
+                quantity = Decimal('0')
+        out[line.pk] = max(quantity, Decimal('0'))
+    return out
+
+
+def set_received_lines(doc, quantities: dict) -> None:
+    """Rehace lo recibido con este albarán. `quantities`: {id de línea: cantidad}.
+
+    Solo líneas del pedido del albarán; 0 o vacío = no llegó. Fila a fila (auditado).
+    """
+    from purchases.models import ReceivedLine
+
+    order_line_ids = set(doc.order.lines.values_list('pk', flat=True)) if doc.order_id else set()
+    wanted = {
+        int(pk): Decimal(qty) for pk, qty in quantities.items()
+        if qty and Decimal(qty) > 0 and int(pk) in order_line_ids
+    }
+    for row in doc.received_lines.all():
+        if row.order_line_id not in wanted:
+            row.delete()
+        elif row.quantity != wanted[row.order_line_id]:
+            row.quantity = wanted.pop(row.order_line_id)
+            row.save(update_fields=['quantity', 'updated_at'])
+        else:
+            wanted.pop(row.order_line_id)
+    for pk, qty in wanted.items():
+        ReceivedLine.objects.create(document=doc, order_line_id=pk, quantity=qty)
+
+
+def refresh_order_status(order) -> PurchaseOrder:
+    """Recalcula el estado de un pedido enviado a partir de lo recibido.
+
+    Todo recibido → `received`; algo → `partial`; nada → `sent`. Un borrador o un
+    cancelado no se tocan, y un «recibido» marcado a mano (aunque falte algo) se
+    respeta mientras no baje lo recibido: `force_received` lo distingue.
+    """
+    order = PurchaseOrder.objects.select_for_update().get(pk=order.pk)
+    if order.status not in (PurchaseOrder.Status.SENT, PurchaseOrder.Status.PARTIAL,
+                            PurchaseOrder.Status.RECEIVED):
+        return order
+    lines = list(order.lines.all())
+    received = [line.received_quantity for line in lines]
+    # Un albarán confirmado sin cantidades anotadas también es «ha llegado algo».
+    delivered = order.documents.filter(
+        kind=PurchaseDocument.Kind.DELIVERY_NOTE, status=PurchaseDocument.Status.CONFIRMED,
+    ).exists()
+    if lines and all(r >= line.quantity for r, line in zip(received, lines)):
+        status = PurchaseOrder.Status.RECEIVED
+    elif delivered or any(r > 0 for r in received):
+        status = PurchaseOrder.Status.PARTIAL
+    else:
+        status = PurchaseOrder.Status.SENT
+    if order.status == PurchaseOrder.Status.RECEIVED and order.received_manually and status != PurchaseOrder.Status.SENT:
+        return order
+    if status != order.status:
+        order.status = status
+        order.received_at = timezone.now() if status == PurchaseOrder.Status.RECEIVED else None
+        if status != PurchaseOrder.Status.RECEIVED:
+            order.received_manually = False
+        order.save(update_fields=['status', 'received_at', 'received_manually', 'updated_at'])
+    return order

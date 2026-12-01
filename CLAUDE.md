@@ -378,7 +378,7 @@ Panel map (namespace in brackets):
 | `/agente/` (`agent_settings`, admins only) | test chat at the root («Chat»), `probar/enviar/`, `personalidad/`, `plantillas/` (+ `nueva/`, `sincronizar/`, `<pk>/` with `enviar/`, `duplicar/`, `eliminar/`), `configuracion/` (Meta credentials + webhook, two forms told apart by a hidden `form` field) — views in `agent/settings_views.py` and `agent/template_views.py` |
 | `/notificaciones/` (`notifications`) | `` (listado), `contador/`, `recientes/`, `leer-todas/`, `preferencias/`, `push/suscribir/`, `push/baja/`, `<id>/abrir|leer|descartar/`; además `/sw.js` y `/manifest.webmanifest` en la raíz |
 | `/facturacion/` (`billing`) | `nueva/`, `pendientes/`, `<pk>/` (`emitir/`, `anular/`, `cobrar/`, `procedimientos/`, `eliminar/`) |
-| `/compras/` (`purchases`) | `` (bandeja: por revisar / confirmados / todos; `?uninvoiced=1` albaranes sin factura), `subir/`, `<id>/` (revisión), `<id>/archivo/`, `<id>/releer/`, `<id>/reabrir/`, `<id>/eliminar/`, `pedidos/` (+ `nuevo/`, `<id>/`, `<id>/editar/`, `<id>/imprimir/`, `<id>/enviado|recibido|reabrir|cancelar|eliminar/`), `proveedores/` (+ `nuevo/`, `<id>/editar/`, `<id>/eliminar/`) |
+| `/compras/` (`purchases`) | `` (bandeja: por revisar / confirmados / todos; `?uninvoiced=1` albaranes sin factura), `subir/`, `<id>/` (revisión), `<id>/archivo/`, `<id>/releer/`, `<id>/reabrir/`, `<id>/eliminar/`, `pedidos/` (+ `nuevo/`, `<id>/`, `<id>/editar/`, `<id>/imprimir/`, `<id>/enviado|recibido|reabrir|cancelar|eliminar/`), `libro/` (+ `csv/`; `?year=&part=T1…T4|1…12|`), `proveedores/` (+ `nuevo/`, `<id>/editar/`, `<id>/eliminar/`) |
 | `/exportaciones/` (`exports`, admins only) | `` (historial), `paciente/<id>/crear/` (POST), `clinica/crear/` (contraseña + 2FA), `<uuid>/descargar/` |
 | `/clinico/` (`clinical`) | `procedimientos/` (listado global) + `nuevo/`, `<id>/` (detalle), `visitas/` (listado global) + `nueva/` (elegir paciente) + `<id>/` (detalle), `adjuntos/<uuid>/`, `consentimientos/<uuid>/firma/` |
 | `/ficha/` (`intake`, **public, no session**) | `<token>/` (the patient's form), `gracias/` — views in `clinical/public_views.py` |
@@ -436,7 +436,8 @@ vez), Claude los lee y quedan **por revisar** con el archivo al lado. Reglas:
   debe figurar como encargado del tratamiento de la clínica.
 - **Acceso:** cualquier usuario con clínica (staff y admins); otra clínica es 404; sin API REST, el agente no llega.
   En la barra lateral, «Facturación» es un grupo desplegable (como «Configuración») con Facturas, Compras, Pedidos
-  y Proveedores; cada uno tiene su `section` (`billing`, `purchases`, `purchase_orders`, `suppliers`).
+  y Proveedores y Libro de compras; cada uno tiene su `section` (`billing`, `purchases`, `purchase_orders`,
+  `suppliers`, `purchase_ledger`).
 - **Sin `ANTHROPIC_API_KEY`** todo funciona salvo la lectura: el documento queda `failed` y se rellena a mano.
 - **Coste:** `ExtractionRun.cost_usd` (estimado con `purchases/extraction/pricing.py`) por clínica, en el admin. Haiku
   cobra más por encima de 100K tokens de entrada: por eso `EXTRACTION_MAX_PAGES` (20).
@@ -451,8 +452,21 @@ vez), Claude los lee y quedan **por revisar** con el archivo al lado. Reglas:
   en curso y albaranes sin facturar **del mismo proveedor**. Confirmar un albarán pasa el pedido a «recibido en parte»
   o, con «pedido completo», a «recibido». Aviso si los albaranes de una factura no suman su base. Borrar un documento
   suelta sus enlaces; los cambios de enlace van con `save()` uno a uno (auditados).
-- **Pendiente (C3):** recepción por líneas (cantidades recibidas frente a pedidas), edición de líneas del documento,
-  libros registro de facturas recibidas para la gestoría.
+- **Recepción por líneas (C3).** En la revisión de un albarán con pedido (el guardado o el que cita), una tabla
+  «Qué llega con este albarán»: una cantidad por línea del pedido, propuesta con las líneas leídas (parecido de
+  descripción, `suggest_received`) o, si no se leyó ninguna, lo pendiente. Se guarda en `ReceivedLine` pero **solo
+  cuenta con el albarán confirmado**; reabrirlo lo descuenta. El estado del pedido se recalcula solo
+  (`refresh_order_status`): todo recibido → `received`; algo, o un albarán confirmado sin cantidades → `partial`.
+  «Dar el pedido por recibido aunque falte algo» (o el botón «Recibido completo») marca `received_manually`, que se
+  respeta. El pedido enseña pedido / recibido / pendiente por línea.
+- **Líneas editables.** En la revisión, las líneas del documento son un formset sin modelo (`lines`, guardado en
+  `PurchaseDocument.lines`; `tax_rate` y `page` viajan ocultos). Son de consulta: el gasto son los importes de cabecera.
+- **Libro registro de facturas recibidas (`purchases/ledger.py`, «Libro de compras»).** Por trimestre, mes o año:
+  solo documentos **confirmados** que son gasto (factura, abono, ticket), por fecha de expedición. Una fila por
+  factura y tipo de IVA (art. 64 RIVA); el desglose leído solo se usa si cuadra con los totales confirmados, si no
+  una fila con los totales; la retención y el total solo en la primera fila. CSV para Excel en español (`;`, coma
+  decimal, BOM) y sin inyección de fórmulas (`'` delante de `= + - @`). Avisa de lo del periodo sin confirmar.
+- **Pendiente:** ZIP de los archivos del trimestre para la gestoría, XLSX, pagos parciales a proveedores.
 
 ### Agent personality (`agent.AgentProfile`)
 

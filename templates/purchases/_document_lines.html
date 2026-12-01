@@ -1,0 +1,33 @@
+{% comment %}
+Líneas del documento, corregibles en la revisión (formset `lines`, sin modelo: se
+guardan en `PurchaseDocument.lines`). Son de consulta; lo que cuenta para el gasto son
+los importes de arriba. «Añadir línea» clona `empty_form` como en el pedido.
+{% endcomment %}
+<fieldset class="border-t border-line px-5 py-6 sm:px-6"
+          x-data="{
+              addLine() {
+                  const total = this.$root.querySelector('[name={{ lines_formset.prefix }}-TOTAL_FORMS]');
+                  const html = this.$refs.lineTemplate.innerHTML.replace(/__prefix__/g, total.value);
+                  this.$refs.lineRows.insertAdjacentHTML('beforeend', html);
+                  total.value = parseInt(total.value, 10) + 1;
+              },
+              removeLine(row) { row.querySelector('[name$=-DELETE]').checked = true; row.hidden = true; }
+          }">
+    <legend class="sr-only">Líneas</legend>
+    <div class="flex items-center justify-between gap-3">
+        <h3 class="text-sm font-semibold text-content">Líneas <span class="font-normal text-content-faint">({{ lines_formset.total_form_count }})</span></h3>
+        <button type="button" class="btn-secondary px-3 py-1.5" @click="addLine()">Añadir línea</button>
+    </div>
+    {{ lines_formset.management_form }}
+    {% if lines_formset.non_form_errors %}
+    <p class="mt-2 text-sm text-danger">{{ lines_formset.non_form_errors|join:", " }}</p>
+    {% endif %}
+    <div class="mt-3 hidden grid-cols-12 gap-2 text-xs font-medium text-content-subtle sm:grid">
+        <span class="col-span-6">Descripción</span><span class="col-span-2 text-right">Cant.</span><span class="col-span-2 text-right">Precio</span><span class="col-span-1 text-right">Importe</span><span></span>
+    </div>
+    <div x-ref="lineRows" class="mt-2 space-y-2">
+        {% for line in lines_formset %}{% include 'purchases/_document_line.html' %}{% endfor %}
+    </div>
+    <template x-ref="lineTemplate">{% with line=lines_formset.empty_form %}{% include 'purchases/_document_line.html' %}{% endwith %}</template>
+    <p class="mt-3 text-xs text-content-faint">Las líneas son de consulta (y sirven para proponer qué llega de un pedido): lo que cuenta para el gasto son los importes de arriba.</p>
+</fieldset>

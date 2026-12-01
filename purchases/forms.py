@@ -87,7 +87,7 @@ class ReviewForm(forms.ModelForm):
         queryset=PurchaseDocument.objects.none(), widget=forms.CheckboxSelectMultiple,
     )
     order_complete = forms.BooleanField(
-        label='Con este albarán el pedido está completo', required=False,
+        label='Dar el pedido por recibido aunque falte algo', required=False,
     )
 
     def __init__(self, *args, clinic, confirming=False, **kwargs):
@@ -118,7 +118,7 @@ class ReviewForm(forms.ModelForm):
         suggested = suggested_delivery_notes(doc)
         self.suggested_delivery_note_ids = {n.pk for n in suggested if n.invoice_id != doc.pk}
         self.initial['delivery_notes'] = [n.pk for n in suggested]
-        self.initial.setdefault('order_complete', True)
+        self._add_reception_fields(doc)
         if not doc.links_to_order:
             del self.fields['order']
         if not doc.is_invoice_like:
@@ -152,6 +152,45 @@ class ReviewForm(forms.ModelForm):
                 self.add_error('total_amount', 'Hace falta el total para confirmar.')
         return data
 
+
+    def _add_reception_fields(self, doc):
+        """En un albarán con pedido: una cantidad por línea del pedido («recibido ahora»).
+
+        El pedido es el guardado o, si no hay, el que propone el OCR. Si la persona
+        cambia de pedido en el desplegable, las cantidades no valen para el nuevo:
+        se ignoran y la pantalla pide guardar para ver sus líneas.
+        """
+        from purchases.orders import suggest_received
+
+        self.reception_order = None
+        self.reception_rows = []
+        if not doc.is_delivery_note:
+            return
+        order = doc.order or self.suggested_order
+        if order is None:
+            return
+        self.reception_order = order
+        suggestions = suggest_received(doc, order)
+        for line in order.lines.all():
+            name = f'recv_{line.pk}'
+            self.fields[name] = forms.DecimalField(
+                label=line.description, required=False, min_value=0, max_digits=10, decimal_places=2,
+                initial=suggestions.get(line.pk, 0),
+                widget=forms.NumberInput(attrs={'inputmode': 'decimal', 'step': '0.01', 'min': '0'}),
+            )
+            self.reception_rows.append((line, name))
+
+    def received(self):
+        """{id de línea: cantidad}, o None si no aplica (el pedido elegido es otro)."""
+        if self.reception_order is None or self.cleaned_data.get('order') != self.reception_order:
+            return {}
+        return {
+            line.pk: self.cleaned_data.get(name) or 0 for line, name in self.reception_rows
+        }
+
+    @property
+    def reception_fields(self):
+        return [(line, self[name]) for line, name in self.reception_rows]
 
     def links(self):
         from purchases.orders import Links
@@ -244,3 +283,57 @@ OrderLineFormSet = forms.inlineformset_factory(
     PurchaseOrder, PurchaseOrderLine, form=OrderLineForm, formset=BaseOrderLineFormSet,
     extra=1, can_delete=True, max_num=100, validate_max=True,
 )
+
+
+class DocumentLineForm(forms.Form):
+    """Una línea leída del documento, corregible en la revisión. Son de consulta: lo que
+    cuenta para el gasto son los importes de cabecera."""
+
+    description = forms.CharField(label='Descripción', max_length=500)
+    quantity = forms.DecimalField(label='Cantidad', required=False, max_digits=12, decimal_places=3)
+    unit_price = forms.DecimalField(label='Precio', required=False, max_digits=12, decimal_places=4)
+    amount = forms.DecimalField(label='Importe', required=False, max_digits=12, decimal_places=2)
+    # Lo que el OCR leyó y no se edita aquí: viaja oculto para no perderlo.
+    tax_rate = forms.DecimalField(required=False, widget=forms.HiddenInput, max_digits=6, decimal_places=2)
+    page = forms.IntegerField(required=False, widget=forms.HiddenInput, min_value=1, max_value=9999)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name in ('quantity', 'unit_price', 'amount'):
+            self.fields[name].widget.attrs.update({'inputmode': 'decimal', 'step': 'any'})
+        _styled(self.fields)
+
+
+DocumentLineFormSet = forms.formset_factory(
+    DocumentLineForm, extra=0, can_delete=True, max_num=500, validate_max=True,
+)
+
+
+def lines_initial(doc) -> list[dict]:
+    return [
+        {k: line.get(k) for k in ('description', 'quantity', 'unit_price', 'amount', 'tax_rate', 'page')}
+        for line in doc.lines or []
+    ]
+
+
+def lines_from_formset(formset) -> list[dict]:
+    """El JSON de `PurchaseDocument.lines` a partir del formset (sin las borradas)."""
+    out = []
+    for form in formset.forms:
+        data = form.cleaned_data
+        if not data or data.get('DELETE') or not (data.get('description') or '').strip():
+            continue
+
+        def text(value):
+            return None if value is None else str(value)
+
+        out.append({
+            'position': len(out) + 1,
+            'description': data['description'].strip(),
+            'quantity': text(data.get('quantity')),
+            'unit_price': text(data.get('unit_price')),
+            'tax_rate': text(data.get('tax_rate')),
+            'amount': text(data.get('amount')),
+            'page': data.get('page'),
+        })
+    return out

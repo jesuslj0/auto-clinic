@@ -338,10 +338,10 @@ class PurchaseOrder(SoftDeleteModel, TimeStampedModel):
     """Lo que la clínica pide a un proveedor.
 
     Ciclo: `draft` (se compone, se edita) → `sent` (se ha mandado; ya no se edita)
-    → `partial` (llegó algún albarán) → `received`. `cancelled` desde borrador o
-    enviado. El paso a `partial` es automático al confirmar un albarán enlazado; el
-    de `received` lo decide una persona («Recibido completo») o el albarán, si así
-    se marca, porque solo ella sabe si falta algo.
+    → `partial` (llegó algo) → `received` (llegó todo). `cancelled` desde borrador o
+    enviado. `partial`/`received` se calculan solos a partir de lo recibido por
+    líneas (`ReceivedLine`, de albaranes confirmados); una persona puede darlo por
+    recibido aunque falte algo (`received_manually`).
     """
 
     class Status(models.TextChoices):
@@ -363,6 +363,9 @@ class PurchaseOrder(SoftDeleteModel, TimeStampedModel):
     notes = models.TextField('Notas para el proveedor', blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
     received_at = models.DateTimeField(null=True, blank=True)
+    # «Recibido completo» pulsado a mano: se respeta aunque las líneas digan que falta algo
+    # (el proveedor no va a mandar el resto, por ejemplo).
+    received_manually = models.BooleanField(default=False)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.DO_NOTHING, db_constraint=False,
@@ -428,9 +431,57 @@ class PurchaseOrderLine(TimeStampedModel):
         return self.description
 
     @property
+    def received_quantity(self):
+        """Lo recibido con albaranes confirmados y vivos. Anotado por
+        `PurchaseOrderLine.objects.with_received()` en listados; si no, se calcula."""
+        if 'received_total' in self.__dict__:
+            return self.__dict__['received_total'] or 0
+        from decimal import Decimal
+
+        total = self.received_lines.filter(
+            document__status=PurchaseDocument.Status.CONFIRMED, document__deleted_at__isnull=True,
+        ).aggregate(total=models.Sum('quantity'))['total']
+        return total or Decimal('0')
+
+    @property
+    def pending_quantity(self):
+        from decimal import Decimal
+
+        return max(self.quantity - self.received_quantity, Decimal('0'))
+
+    @property
+    def over_received(self):
+        return self.received_quantity > self.quantity
+
+    @property
     def amount(self):
         from decimal import Decimal
 
         if self.unit_price is None:
             return None
         return (self.quantity * self.unit_price).quantize(Decimal('0.01'))
+
+
+class ReceivedLine(TimeStampedModel):
+    """Cuánto de una línea del pedido llegó con un albarán.
+
+    Solo cuentan los albaranes **confirmados** (`PurchaseOrderLine.received_quantity`):
+    mientras se revisa, lo anotado es una propuesta. Se rehace entera cada vez que se
+    guarda la revisión del albarán, fila a fila con `save()`/`delete()` (auditado).
+    """
+
+    document = models.ForeignKey(PurchaseDocument, on_delete=models.CASCADE, related_name='received_lines')
+    order_line = models.ForeignKey(PurchaseOrderLine, on_delete=models.PROTECT, related_name='received_lines')
+    quantity = models.DecimalField('Cantidad recibida', max_digits=10, decimal_places=2)
+
+    class Meta:
+        ordering = ['order_line__position', 'pk']
+        verbose_name = 'línea recibida'
+        verbose_name_plural = 'líneas recibidas'
+        constraints = [
+            models.UniqueConstraint(fields=['document', 'order_line'], name='purchases_received_line_unique'),
+            models.CheckConstraint(condition=Q(quantity__gt=0), name='purchases_received_line_quantity_positive'),
+        ]
+
+    def __str__(self):
+        return f'{self.quantity} × {self.order_line}'

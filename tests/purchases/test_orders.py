@@ -131,18 +131,72 @@ class TestDeliveryAgainstOrder:
         assert f'cita el pedido {sent_order.number}' in html
         assert f'<option value="{sent_order.pk}" selected>' in html
 
-    def test_partial_then_complete(self, sent_order, read_as, admin_user):
+    def test_partial_then_complete_by_lines(self, sent_order, read_as, admin_user):
+        fieltro, bisturi = sent_order.lines.order_by('position')
         first = _delivery_note(read_as, 'A-1')
-        confirm_document(first, admin_user, Links(order=sent_order), order_complete=False)
+        confirm_document(first, admin_user, Links(order=sent_order), received={fieltro.pk: Decimal('2')})
         sent_order.refresh_from_db()
         assert sent_order.status == PurchaseOrder.Status.PARTIAL
         assert first.order == sent_order
+        assert fieltro.received_quantity == 2 and bisturi.pending_quantity == 4
 
         second = _delivery_note(read_as, 'A-2', base='40.00')
-        confirm_document(second, admin_user, Links(order=sent_order), order_complete=True)
+        confirm_document(second, admin_user, Links(order=sent_order), received={bisturi.pk: Decimal('4')})
+        sent_order.refresh_from_db()
+        assert sent_order.status == PurchaseOrder.Status.RECEIVED   # sin marcar nada: llegó todo
+        assert not sent_order.received_manually
+        assert reopen_reception(sent_order).status == PurchaseOrder.Status.PARTIAL   # ya llegó algo
+
+    def test_delivery_without_quantities_still_counts_as_partial(self, sent_order, read_as, admin_user):
+        note = _delivery_note(read_as, 'A-1')
+        confirm_document(note, admin_user, Links(order=sent_order))
+        sent_order.refresh_from_db()
+        assert sent_order.status == PurchaseOrder.Status.PARTIAL
+
+    def test_manual_complete_is_kept_although_lines_are_missing(self, sent_order, read_as, admin_user):
+        fieltro = sent_order.lines.order_by('position').first()
+        note = _delivery_note(read_as, 'A-1')
+        confirm_document(note, admin_user, Links(order=sent_order), received={fieltro.pk: 2}, order_complete=True)
+        sent_order.refresh_from_db()
+        assert sent_order.status == PurchaseOrder.Status.RECEIVED and sent_order.received_manually
+
+    def test_reopening_the_note_takes_its_goods_back(self, sent_order, read_as, admin_user):
+        from purchases.services import reopen_document
+
+        fieltro, bisturi = sent_order.lines.order_by('position')
+        note = _delivery_note(read_as, 'A-1')
+        confirm_document(note, admin_user, Links(order=sent_order), received={fieltro.pk: 2, bisturi.pk: 4})
         sent_order.refresh_from_db()
         assert sent_order.status == PurchaseOrder.Status.RECEIVED
-        assert reopen_reception(sent_order).status == PurchaseOrder.Status.PARTIAL   # ya llegó algo
+        reopen_document(note)
+        sent_order.refresh_from_db()
+        assert sent_order.status == PurchaseOrder.Status.SENT
+        assert fieltro.received_quantity == 0   # en revisión no cuenta
+
+    def test_quantities_for_lines_of_another_order_are_ignored(self, sent_order, read_as, admin_user, clinic_with_nif, supplier_a):
+        other = PurchaseOrder.objects.create(clinic=clinic_with_nif, supplier=supplier_a, number='PED-OTRO', order_date=date.today())
+        foreign_line = PurchaseOrderLine.objects.create(order=other, description='Otra cosa', quantity=1)
+        note = _delivery_note(read_as, 'A-1')
+        confirm_document(note, admin_user, Links(order=sent_order), received={foreign_line.pk: 1})
+        assert not note.received_lines.exists()
+
+    def test_suggestion_matches_read_lines_by_description(self, sent_order, read_as):
+        from purchases.extraction.schemas import Line
+        from purchases.orders import suggest_received
+
+        fieltro, bisturi = sent_order.lines.order_by('position')
+        note = _delivery_note(read_as, 'A-1', lines=[
+            Line(description='FIELTRO ADHESIVO 5MM', quantity='1', unit_price=None, tax_rate=None, amount=None),
+            Line(description='Gasas estériles', quantity='9', unit_price=None, tax_rate=None, amount=None),
+        ])
+        assert suggest_received(note, sent_order) == {fieltro.pk: Decimal('1'), bisturi.pk: Decimal('0')}
+
+    def test_suggestion_without_read_lines_is_what_is_pending(self, sent_order, read_as):
+        from purchases.orders import suggest_received
+
+        note = _delivery_note(read_as, 'A-1', lines=[])
+        fieltro, bisturi = sent_order.lines.order_by('position')
+        assert suggest_received(note, sent_order) == {fieltro.pk: Decimal('2'), bisturi.pk: Decimal('4')}
 
     def test_draft_and_other_suppliers_orders_are_not_offered(self, web, order, read_as, clinic_with_nif):
         from purchases.models import Supplier
@@ -170,7 +224,7 @@ class TestDeliveryAgainstOrder:
         note.refresh_from_db()
         sent_order.refresh_from_db()
         assert note.order == sent_order and note.is_confirmed
-        assert sent_order.status == PurchaseOrder.Status.RECEIVED
+        assert sent_order.status == PurchaseOrder.Status.RECEIVED and sent_order.received_manually
 
 
 class TestInvoiceCoversDeliveryNotes:

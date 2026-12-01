@@ -1,0 +1,16 @@
+<div class="grid grid-cols-3 gap-2 rounded-xl bg-muted p-2 sm:grid-cols-12 sm:items-start sm:bg-transparent sm:p-0 [&_input]:py-1.5 [&_input]:px-3" data-line>
+    {{ line.page }}{{ line.tax_rate }}
+    <div class="col-span-3 sm:col-span-6">
+        <label class="sr-only" for="{{ line.description.id_for_label }}">Descripción</label>{{ line.description }}
+        {% if line.description.errors %}<p class="mt-1 text-xs text-danger">{{ line.description.errors|join:", " }}</p>{% endif %}
+    </div>
+    <div class="sm:col-span-2 [&_input]:text-right"><label class="sr-only" for="{{ line.quantity.id_for_label }}">Cantidad</label>{{ line.quantity }}</div>
+    <div class="sm:col-span-2 [&_input]:text-right"><label class="sr-only" for="{{ line.unit_price.id_for_label }}">Precio</label>{{ line.unit_price }}</div>
+    <div class="sm:col-span-1 [&_input]:text-right"><label class="sr-only" for="{{ line.amount.id_for_label }}">Importe</label>{{ line.amount }}</div>
+    <div class="col-span-3 flex justify-end sm:col-span-1">
+        <span class="hidden">{{ line.DELETE }}</span>
+        <button type="button" class="icon-btn-ghost h-9 w-9" aria-label="Quitar línea" @click="removeLine($el.closest('[data-line]'))">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+        </button>
+    </div>
+</div>

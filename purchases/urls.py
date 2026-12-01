@@ -21,6 +21,8 @@ urlpatterns = [
     path(
         'pedidos/<int:pk>/<slug:action>/', views.OrderActionView.as_view(), name='order-action',
     ),
+    path('libro/', views.LedgerView.as_view(), name='ledger'),
+    path('libro/csv/', views.LedgerCsvView.as_view(), name='ledger-csv'),
     path('proveedores/', views.SupplierListView.as_view(), name='supplier-list'),
     path('proveedores/nuevo/', views.SupplierFormView.as_view(), name='supplier-create'),
     path('proveedores/<int:pk>/editar/', views.SupplierFormView.as_view(), name='supplier-update'),

@@ -1,0 +1,106 @@
+{% extends 'base.html' %}
+{% load patient_extras purchase_extras %}
+{% comment %}
+Libro registro de facturas recibidas de un periodo: resumen por tipo de IVA y el
+detalle, con descarga en CSV para la gestoría. Solo documentos confirmados que son
+gasto (factura, abono, ticket), por fecha de expedición.
+{% endcomment %}
+
+{% block title %}Libro de facturas recibidas · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
+{% block page_heading %}Compras{% endblock %}
+{% block page_subheading %}<p class="hidden truncate text-sm text-content-subtle sm:block">Libro registro de facturas recibidas</p>{% endblock %}
+
+{% block page_actions %}
+<a href="{% url 'purchases:ledger-csv' %}?year={{ year }}&part={{ part }}" class="btn-primary max-sm:px-3" download>
+    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
+    <span class="hidden sm:inline">Descargar CSV</span>
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+    {% include 'purchases/_tabs.html' with current='ledger' %}
+
+    <form method="get" class="flex flex-wrap items-end gap-3">
+        <div>
+            <label for="ledger-year" class="mb-1 block text-xs font-medium text-content-subtle">Año</label>
+            <select id="ledger-year" name="year" onchange="this.form.submit()" class="rounded-xl border border-line-strong bg-surface py-2 pl-3 pr-9 text-sm text-content shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500">
+                {% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="ledger-part" class="mb-1 block text-xs font-medium text-content-subtle">Periodo</label>
+            <select id="ledger-part" name="part" onchange="this.form.submit()" class="rounded-xl border border-line-strong bg-surface py-2 pl-3 pr-9 text-sm text-content shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500">
+                {% for value, label in parts %}<option value="{{ value }}" {% if value == part %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+        </div>
+        <noscript><button type="submit" class="btn-secondary">Ver</button></noscript>
+    </form>
+
+    <section class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        {% for label, value in totals %}
+        <div class="rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line">
+            <p class="text-xs text-content-subtle">{{ label }}</p>
+            <p class="mt-1 text-lg font-semibold text-content">{{ value }}</p>
+        </div>
+        {% endfor %}
+    </section>
+
+    {% if summary.by_rate %}
+    <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6">
+        <h2 class="text-sm font-semibold text-content">Por tipo de IVA · {{ period.title }}</h2>
+        <table class="mt-3 w-full text-sm">
+            <thead class="text-left text-xs text-content-subtle"><tr><th class="py-1 font-medium">Tipo</th><th class="py-1 text-right font-medium">Base imponible</th><th class="py-1 text-right font-medium">Cuota</th></tr></thead>
+            <tbody class="divide-y divide-line">
+            {% for rate, base, vat in summary.by_rate %}
+                <tr><td class="py-1.5 text-content">{% if rate is None %}Sin tipo{% elif rate == 0 %}Exento / 0 %{% else %}{{ rate|qty }} %{% endif %}</td><td class="py-1.5 text-right text-content">{{ base|euros }}</td><td class="py-1.5 text-right text-content">{{ vat|euros }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% endif %}
+
+    {% if rows %}
+    <section class="overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="bg-muted text-left text-xs text-content-subtle">
+                    <tr>
+                        <th class="px-4 py-2 font-medium">Fecha</th><th class="px-4 py-2 font-medium">Número</th><th class="px-4 py-2 font-medium">Proveedor</th>
+                        <th class="px-4 py-2 text-right font-medium">Base</th><th class="px-4 py-2 text-right font-medium">IVA</th><th class="px-4 py-2 text-right font-medium">Cuota</th>
+                        <th class="px-4 py-2 text-right font-medium">Recargo</th><th class="px-4 py-2 text-right font-medium">Retención</th><th class="px-4 py-2 text-right font-medium">Total</th><th class="px-4 py-2 font-medium">Pagada</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-line">
+                {% for row in rows %}
+                    <tr>
+                        {% if row.first %}
+                        <td class="whitespace-nowrap px-4 py-2 text-content">{{ row.document.issue_date|date:"d/m/Y" }}</td>
+                        <td class="px-4 py-2"><a href="{% url 'purchases:document-detail' row.document.pk %}" class="font-semibold text-content hover:text-brand-fg">{{ row.document.document_number|default:"—" }}</a>{% if row.document.kind != 'invoice' %} <span class="text-xs text-content-subtle">{{ row.document.get_kind_display }}</span>{% endif %}</td>
+                        <td class="px-4 py-2 text-content-muted">{{ row.document.display_supplier }}</td>
+                        {% else %}<td colspan="3" class="px-4 py-2 text-xs text-content-faint">  ↳ otro tipo de IVA</td>{% endif %}
+                        <td class="px-4 py-2 text-right text-content">{{ row.base|euros }}</td>
+                        <td class="px-4 py-2 text-right text-content-subtle">{% if row.vat_rate is not None %}{{ row.vat_rate|qty }} %{% endif %}</td>
+                        <td class="px-4 py-2 text-right text-content">{{ row.vat|euros }}</td>
+                        <td class="px-4 py-2 text-right text-content">{% if row.surcharge %}{{ row.surcharge|euros }}{% endif %}</td>
+                        <td class="px-4 py-2 text-right text-content">{% if row.first and row.withholding %}{{ row.withholding|euros }}{% endif %}</td>
+                        <td class="px-4 py-2 text-right font-semibold text-content">{% if row.first %}{{ row.total|euros }}{% endif %}</td>
+                        <td class="whitespace-nowrap px-4 py-2 text-content-subtle">{% if row.first %}{{ row.document.paid_on|date:"d/m/Y"|default:"—" }}{% endif %}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% else %}
+    <div class="rounded-3xl bg-surface px-6 py-12 text-center shadow-soft ring-1 ring-line">
+        <p class="text-sm font-semibold text-content">No hay facturas confirmadas en {{ period.title|lower }}</p>
+        <p class="mt-1 text-sm text-content-subtle">Solo entran facturas, abonos y tickets confirmados, por su fecha de expedición.{% if pending_review %} Hay {{ pending_review }} documento{{ pending_review|pluralize }} de este periodo por revisar.{% endif %}</p>
+    </div>
+    {% endif %}
+
+    {% if pending_review and rows %}
+    <p class="text-sm text-warning">Ojo: hay {{ pending_review }} documento{{ pending_review|pluralize }} de este periodo sin confirmar, que no salen en el libro. <a href="{% url 'purchases:document-list' %}" class="font-semibold underline">Revisarlos</a>.</p>
+    {% endif %}
+</div>
+{% endblock %}
