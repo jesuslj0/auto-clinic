@@ -95,6 +95,19 @@ class TestAlertas:
     def test_sin_nada_que_hacer_no_hay_alertas(self, admin_user, today, noon, base_qs):
         assert dashboard.dashboard_alerts(admin_user, base_qs, {}, today, noon) == []
 
+    def test_sin_facturar_lleva_a_los_procedimientos_pendientes(
+        self, client, admin_user, today, noon, base_qs, procedure_a,
+    ):
+        """El aviso cuenta procedimientos: lleva a ellos, de cualquier fecha, no a las facturas."""
+        revenue = {'unbilled_count': 1, 'unbilled_amount': procedure_a.frozen_price}
+        keys = {a['key']: a for a in dashboard.dashboard_alerts(admin_user, base_qs, revenue, today, noon)}
+        url = keys['unbilled']['url']
+        assert url == reverse('clinical:procedure-list') + '?cobro=pendiente&desde=&hasta='
+
+        client.force_login(admin_user)
+        listed = client.get(url).content.decode()
+        assert reverse('clinical:procedure-detail', args=[procedure_a.pk]) in listed
+
 
 @pytest.mark.django_db
 class TestCitasPorEstado:

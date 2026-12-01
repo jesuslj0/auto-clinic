@@ -188,7 +188,8 @@ def dashboard_alerts(user, appointments, revenue: dict, today: date, now: dateti
             'count': revenue['unbilled_count'],
             'title': f"{revenue['unbilled_count']} procedimiento{'s' if revenue['unbilled_count'] != 1 else ''} sin facturar",
             'detail': 'Trabajo hecho que todavía no cuelga de ninguna factura.',
-            'url': reverse('billing:invoice-list'),
+            # A esos procedimientos, de cualquier fecha (`desde`/`hasta` vacíos): los mismos que cuenta.
+            'url': f"{reverse('clinical:procedure-list')}?cobro=pendiente&desde=&hasta=",
             'money': revenue['unbilled_amount'],
             'icon': 'M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z',
         })
