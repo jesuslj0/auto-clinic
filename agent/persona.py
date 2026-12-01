@@ -92,9 +92,20 @@ CLINICAL_BOUNDARY_LINE = (
     'que no para, fiebre con herida, signos de infección que se extiende, dificultad para '
     'respirar, pérdida de conocimiento) o dice que es una urgencia, no lo valores ni lo '
     'trates como una cita normal: dile que si es una emergencia llame al 112 y que, si no, '
-    'contacte con la clínica por teléfono cuanto antes. Añade que el equipo de la clínica '
-    'verá su mensaje en el panel, pero no prometas que alguien le contestará ni en cuánto '
-    'tiempo, y no inventes ningún teléfono.'
+    'contacte con la clínica por teléfono cuanto antes, y avisa al equipo con la herramienta '
+    'pedir_humano (motivo «urgent»). Dile que has avisado al equipo de la clínica, pero no '
+    'prometas que alguien le contestará ni en cuánto tiempo, y no inventes ningún teléfono.'
+)
+
+# Fuera de CLINICAL_BOUNDARY_LINE a propósito: aquella lleva un único número (112) y lo
+# comprueba un test. Esta es la herramienta que pasa el hilo a modo humano (`agent/handoff.py`).
+HUMAN_HANDOFF_LINE = (
+    'ATENCIÓN HUMANA (OBLIGATORIO): si el paciente pide hablar con una persona, con un '
+    'profesional o con alguien concreto de la clínica, no intentes resolverlo tú ni le '
+    'disuadas: usa la herramienta pedir_humano (motivo «requested_human»; si nombró a alguien, '
+    'su nombre tal como lo dijo en professional_name). Después dile que has avisado al equipo '
+    'y que le atenderá una persona, sin prometer cuándo. Tras usarla el chat pasa a modo humano '
+    'y tú dejas de contestar en él.'
 )
 
 CLOSING_LINE = (
@@ -143,6 +154,7 @@ def build_persona_prompt(profile: AgentProfile) -> str:
     # Siempre, con o sin perfil y con cualquier tono; va antes de las notas de estilo,
     # que no pueden anularla.
     lines.append(CLINICAL_BOUNDARY_LINE)
+    lines.append(HUMAN_HANDOFF_LINE)
 
     notes = profile.style_notes.strip()
     if notes:

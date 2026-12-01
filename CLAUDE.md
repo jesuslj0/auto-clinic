@@ -423,9 +423,38 @@ win: `Agente IA Clinica` repeats the same rule in its `list_services` entry and 
 **Clinical limits (fixed, not configurable).** `build_persona_prompt()` always adds `CLINICAL_BOUNDARY_LINE`
 (after `SERVICES_LINE`, before `style_notes`, so nothing the clinic writes can undo it): the agent is a
 management tool, never diagnoses, assesses, recommends or adjusts treatment, and sends clinical questions to the
-professional; on an apparent emergency it points to 112 / calling the clinic and promises nothing (there is no
-escalation tool for the LLM; staff see the message through the usual panel notifications). 112 is the only number
-it may give. Tests: `tests/agent/test_persona_limites_clinicos.py`. The n8n prompt must stay in step (new rules win).
+professional; on an apparent emergency it points to 112 / calling the clinic, warns the team with the `pedir_humano`
+tool (see «Petición de atención humana») and promises nothing about who will answer or when. 112 is the only number it
+may give. `HUMAN_HANDOFF_LINE` (right after it, also fixed) tells it to use that tool when the patient asks for a person.
+Tests: `tests/agent/test_persona_limites_clinicos.py`. The n8n prompt must stay in step (new rules win).
+
+### Petición de atención humana (`agent/handoff.py`)
+
+El paciente dice «quiero hablar con un profesional / con la Dra. X», o el mensaje parece una urgencia: el hilo pasa a
+**modo humano** y llega un aviso al panel. Un único punto de entrada, `POST /api/agent/sessions/handoff/` (solo `Api-Key`
+de clínica; cuerpo `phone`, `reason` = `requested_human` | `urgent`, `professional_name` opcional), que n8n llama desde la
+herramienta `pedir_humano` del agente y, como red de seguridad, desde una detección determinista (regex) del
+orquestador. El `phone` lo fija n8n con el del remitente real, no el LLM. Reglas:
+
+- **Todo en una transacción y idempotente** (`request_human_handoff`, fila bloqueada): pausa el agente (`agent_paused`,
+  la pausa explícita; solo el staff la quita), guarda `handoff_reason`/`handoff_requested_at`/`handoff_professional` en
+  `ConversationSession` y avisa. Una segunda petición sin atender no vuelve a avisar, salvo que suba de gravedad.
+  Los campos `handoff_*` son de solo lectura en la API: n8n no los escribe.
+- **A quién avisa:** si el paciente nombró a alguien y `resolve_professional()` lo reconoce **sin ambigüedad** (activo,
+  de la clínica, sin tildes ni tratamiento, todas las palabras presentes), solo a esa persona (`only_user`). Nombre
+  desconocido o ambiguo, o sin nombre → todo el personal: nunca se adivina a quién.
+- **Privacidad:** categoría `Kind.HANDOFF_REQUESTED`. El push es genérico («Un paciente necesita hablar contigo»); el
+  nombre, el profesional pedido y el motivo («Posible urgencia: …») van solo en `detail`, que no sale del panel. Ampliar el
+  push es una decisión de privacidad.
+- **Se ve el porqué:** etiqueta «Urgencia» / «Pide persona» en la lista de chats y banner en la cabecera del hilo
+  (motivo, a quién pidió, hace cuánto, si ya se escaló). `broadcast_session` lleva `handoff_reason`.
+- **No vuelve sola al agente.** Si pasa el plazo sin atender (`HANDOFF_ESCALATION_MINUTES`: urgencia 10, petición 30),
+  `escalate_unanswered_handoffs` (Celery beat, cada 5 min) avisa **una vez** a todo el personal. Atender = escribir en
+  el hilo (`record_message`, mensaje `staff`) o devolverlo al agente (interruptor del panel o PATCH `agent_paused=false`);
+  ambos llaman a `clear_handoff_fields()`, que además marca como leídos los avisos. Abrir el hilo no cuenta.
+- El plazo corre en tiempo real, **sin mirar el horario de la clínica** (pendiente). Tampoco se manda ningún mensaje
+  automático al paciente si nadie atiende (decisión pendiente).
+- Hilos de prueba (`is_test`) no avisan. Tests: `tests/agent/test_handoff.py`.
 
 ### WhatsApp templates (`agent.WhatsAppTemplate`)
 
@@ -542,7 +571,7 @@ paciente y plantillas de WhatsApp revisadas por Meta (solo admins). Un único pu
   AGENT/PATIENT; STAFF y SYSTEM no), y el PATCH `status` del agente en `AppointmentSerializer.update`;
   `agent.services.record_message` (solo entrantes, no `is_test`; `chat_new` si la sesión se acaba de crear,
   marca `session.just_created`) y `apply_delivery_status` (→ failed); `clinical.intake.complete_link`;
-  `agent.wa_templates.sync_templates` (→ approved/rejected).
+  `agent.wa_templates.sync_templates` (→ approved/rejected). `agent.handoff` (`handoff_requested`: el paciente pide una persona o parece urgente; solo a la persona pedida si se la reconoce, y escalado a todos si nadie atiende, ver «Petición de atención humana»).
 - **Tiempo real:** `NotificationConsumer` (`ws/notifications/`, mismo patrón por clínica) solo avisa «hay algo»;
   `static/js/notifications.js` pide `GET /notificaciones/contador/` (filtrado por `request.user`), pinta la
   campana (`[data-notif-unread]`) y lanza un toast con `window.acToast(msg, type, {href, sticky})`. Sondeo
@@ -585,6 +614,7 @@ Configured in `config/celery.py`. Beat schedule runs:
 - `send_whatsapp_reminders_24h` — every 15 minutes (see below)
 - `purge_old_conversations` — every night at 03:30 (chat retention, see below)
 - `purge_expired_exports` — every night at 04:00 (borra los ZIP de exportación caducados, ver «Exportación de datos»)
+- `escalate_unanswered_handoffs` — every 5 minutes (peticiones de atención humana sin atender, ver «Petición de atención humana»)
 
 Broker: Redis DB 1. Result backend: Redis DB 2. Channel layer: Redis DB 0.
 

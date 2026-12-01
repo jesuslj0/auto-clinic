@@ -24,6 +24,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from agent.filters import ConversationSessionFilter
+from agent.handoff import clear_handoff_fields, request_human_handoff
 from patients.services import booking_context as patient_booking_context
 from agent.media import MediaAlreadyAttached, attach_media, log_media_view, signed_media_url
 from agent.models import (
@@ -47,6 +48,7 @@ from agent.serializers import (
 from agent.realtime import broadcast_clinic, broadcast_session, clinic_unread_total
 from agent.services import (
     apply_delivery_status,
+    get_or_create_session,
     mark_session_read,
     send_staff_media,
     send_staff_message,
@@ -161,6 +163,12 @@ class ConversationSessionViewSet(ExportMixin, viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         super().perform_update(serializer)
+        session = serializer.instance
+        if serializer.validated_data.get('agent_paused') is False:
+            # Devolver el hilo al agente cierra la petición de atención humana, si la había.
+            fields = clear_handoff_fields(session)
+            if fields:
+                session.save(update_fields=fields + ['updated_at'])
         # n8n puede pausar un hilo por aquí; la bandeja tiene que enterarse.
         if self.broadcast_fields & serializer.validated_data.keys():
             broadcast_session(serializer.instance)
@@ -205,6 +213,51 @@ class ConversationSessionViewSet(ExportMixin, viewsets.ModelViewSet):
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
         return Response(patient_booking_context(request.user.clinic, phone))
+
+    @action(
+        detail=False,
+        methods=['post'],
+        url_path='handoff',
+        permission_classes=[IsAgentClinicKey],
+    )
+    def handoff(self, request):
+        """El paciente pide hablar con una persona, o parece una urgencia: pasa el hilo a modo humano.
+
+        Solo la clave de clínica (la clínica sale de la clave). Pausa el agente, deja el
+        motivo en el hilo y avisa al personal; ver `agent.handoff`. Idempotente.
+
+        Cuerpo: `phone` (el del remitente real, lo fija n8n, no el LLM), `reason`
+        (`requested_human` | `urgent`) y `professional_name` opcional, tal como lo dijo el
+        paciente («la doctora Pérez»). Si no se reconoce a una sola persona, el aviso va a
+        todo el personal. La respuesta dice a quién se avisó para que el agente pueda
+        decírselo al paciente, sin prometer cuándo le contestarán.
+        """
+        phone = str(request.data.get('phone') or '').strip()
+        reason = str(request.data.get('reason') or '').strip()
+        if not phone:
+            return Response(
+                {'detail': 'El parámetro phone es obligatorio.'}, status=http_status.HTTP_400_BAD_REQUEST
+            )
+        if reason not in ConversationSession.HandoffReason.values:
+            return Response(
+                {'detail': 'reason debe ser «requested_human» o «urgent».'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        clinic = request.user.clinic
+        # El orquestador registra el mensaje antes de llamar al agente, así que el hilo
+        # existe; si no, se crea: pedir ayuda no puede fallar por un orden de nodos.
+        session = get_or_create_session(clinic, phone)
+        result = request_human_handoff(
+            session, reason, professional_name=str(request.data.get('professional_name') or '')
+        )
+        return Response({
+            'session_id': str(result.session.id),
+            'reason': result.reason,
+            'already_pending': result.already_pending,
+            'agent_paused': True,
+            'professional_name': result.professional.display_name if result.professional else None,
+        })
 
     @action(detail=False, methods=['get'], url_path='should-reply')
     def should_reply(self, request):
@@ -741,14 +794,17 @@ class ChatToggleAgentView(ChatSessionActionMixin, View):
         session = self.get_session(session_id)
 
         session.agent_paused = not session.agent_paused
+        fields = ['agent_paused', 'last_staff_message_at', 'updated_at']
         if session.agent_paused:
             # Una pausa explícita no debe caducar por inactividad: si alguien
             # pone el hilo en modo humano, se queda así hasta que lo devuelva.
             session.last_staff_message_at = None
             django_messages.success(request, 'Modo humano activado. El agente no responderá en este chat.')
         else:
+            # Devolver el hilo al agente cierra la petición de atención humana, si la había.
+            fields += clear_handoff_fields(session)
             django_messages.success(request, 'El agente vuelve a atender este chat.')
-        session.save(update_fields=['agent_paused', 'last_staff_message_at', 'updated_at'])
+        session.save(update_fields=fields)
         broadcast_session(session)
 
         return redirect('agent:chat-thread', session_id=session.id)

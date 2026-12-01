@@ -16,6 +16,7 @@ from django.utils import timezone
 from agent.models import ChatAttachment, ChatMessage, ConversationSession, WhatsAppTemplate
 from agent.realtime import broadcast_message, broadcast_session
 from agent.files import is_chat_audio
+from agent.handoff import clear_handoff_fields
 from agent.whatsapp import WhatsAppError, send_media, send_template, send_text, send_typing, upload_media
 from patients.models import Guardian, Patient
 from patients.services import normalize_phone_safe
@@ -193,6 +194,8 @@ def record_message(
         # aparta hasta que pase el plazo de inactividad de la clínica.
         session.last_staff_message_at = now
         fields += ['last_staff_message_at']
+        # Una persona ha contestado: la petición de atención humana, si había, queda atendida.
+        fields += clear_handoff_fields(session)
 
     session.save(update_fields=fields + ['updated_at'])
     # Tras un F(), el atributo guarda la expresión y no el número: lo recargamos

@@ -85,6 +85,12 @@ class ConversationSessionSerializer(ClinicScopedSerializerMixin, serializers.Mod
             # Lo fija el panel al abrir el chat de pruebas. Si n8n pudiera
             # escribirlo, un fallo suyo escondería hilos reales de la bandeja.
             'is_test',
+            # Los escribe solo Django (`agent.handoff`): n8n pide la atención humana por
+            # `POST /sessions/handoff/`, no escribiendo estos campos.
+            'handoff_reason',
+            'handoff_requested_at',
+            'handoff_escalated_at',
+            'handoff_professional',
         )
 
     def validate_phone(self, value):

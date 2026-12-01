@@ -47,6 +47,7 @@ class Notification(models.Model):
         PATIENT_FORM_COMPLETED = 'patient_form_completed', 'Ficha completada por el paciente'
         TEMPLATE_STATUS = 'template_status', 'Plantilla de WhatsApp revisada'
         EXPORT_READY = 'export_ready', 'Exportación de datos lista'
+        HANDOFF_REQUESTED = 'handoff_requested', 'Un paciente necesita hablar con una persona'
 
     clinic = models.ForeignKey(Clinic, on_delete=models.CASCADE, related_name='notifications')
     user = models.ForeignKey(

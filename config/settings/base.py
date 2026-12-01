@@ -310,6 +310,12 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'agent.tasks.purge_old_conversations',
         'schedule': crontab(hour=3, minute=30),
     },
+    # Peticiones de atención humana sin atender: avisa a todo el personal una vez pasado
+    # `HANDOFF_ESCALATION_MINUTES`. Ver `agent/handoff.py`.
+    'escalate-unanswered-handoffs': {
+        'task': 'agent.tasks.escalate_unanswered_handoffs',
+        'schedule': 300.0,
+    },
     # Retención de notificaciones del panel (leídas > 30 días, descartadas > 7).
     'purge-old-notifications': {
         'task': 'notifications.tasks.purge_old_notifications',
@@ -321,6 +327,14 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'exports.tasks.purge_expired_exports',
         'schedule': crontab(hour=4, minute=0),
     },
+}
+
+# Minutos que una petición de atención humana (el paciente pide hablar con una persona,
+# o parece una urgencia) puede estar sin atender antes de avisar a todo el personal.
+# Atender = escribir en el hilo o devolverlo al agente. Claves = `HandoffReason`.
+HANDOFF_ESCALATION_MINUTES = {
+    'urgent': 10,
+    'requested_human': 30,
 }
 
 # Web Push (VAPID). Sin claves el push queda desactivado y las notificaciones

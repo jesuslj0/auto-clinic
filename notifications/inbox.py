@@ -43,6 +43,9 @@ TEXTS = {
     Kind.PATIENT_FORM_COMPLETED: ('Ficha completada', 'Un paciente ha rellenado su ficha.'),
     Kind.TEMPLATE_STATUS: ('Plantilla de WhatsApp revisada', 'Meta ha respondido a una plantilla.'),
     Kind.EXPORT_READY: ('Exportación de datos', 'Una exportación ha terminado.'),
+    # Genérico a propósito: ni nombre ni motivo (una «urgencia» ya es dato de salud)
+    # viajan por el push. El nombre y el motivo van en `detail`, solo para el panel.
+    Kind.HANDOFF_REQUESTED: ('Un paciente necesita hablar contigo', 'Hay un chat esperando a una persona.'),
 }
 #: Cuerpo cuando una fila agrupa varios avisos.
 GROUPED_BODY = '{n} avisos nuevos.'

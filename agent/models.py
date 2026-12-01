@@ -133,6 +133,39 @@ class ConversationSession(models.Model):
             "temporal del agente que se cierra sola por inactividad."
         ),
     )
+
+    # -- Petición de atención humana -----------------------------------------
+    #
+    # El agente (o la regex del orquestador) pasa el hilo a modo humano cuando el
+    # paciente pide hablar con una persona o cuenta algo que parece urgente. Estos
+    # campos dicen POR QUÉ está en modo humano y desde cuándo se espera; se limpian
+    # en cuanto el staff escribe o devuelve el hilo al agente
+    # (`agent.handoff.clear_handoff`). Los escribe solo Django: la API los expone
+    # de solo lectura.
+
+    class HandoffReason(models.TextChoices):
+        REQUESTED_HUMAN = 'requested_human', 'Pide hablar con una persona'
+        URGENT = 'urgent', 'Posible urgencia'
+
+    handoff_reason = models.CharField(max_length=20, choices=HandoffReason.choices, blank=True)
+    handoff_requested_at = models.DateTimeField(null=True, blank=True)
+    handoff_escalated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Cuándo se avisó a todo el personal por no haberse atendido a tiempo.",
+    )
+    handoff_professional = models.ForeignKey(
+        'appointments.Professional',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        help_text="Profesional con el que el paciente pidió hablar, si nombró a alguien.",
+    )
+
+    @property
+    def has_pending_handoff(self):
+        return self.handoff_requested_at is not None
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

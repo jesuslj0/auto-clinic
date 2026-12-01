@@ -122,3 +122,17 @@ gana sobre el modo del hilo, porque apagado no responde en ningún caso.
     {{ session.handoff_expires_at|timeuntil }} si no vuelves a escribir.
 </p>
 {% endif %}
+{% comment %}
+Por qué el hilo está en modo humano, cuando lo ha pedido el paciente o el agente lo ha
+visto urgente (`agent/handoff.py`). Desaparece cuando alguien contesta o devuelve el hilo al agente.
+{% endcomment %}
+{% if session.handoff_reason %}
+<div role="status" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b px-4 py-2 text-xs sm:px-5 {% if session.handoff_reason == 'urgent' %}border-danger-line bg-danger-soft text-danger{% else %}border-warning-line bg-warning-soft text-warning{% endif %}">
+    <svg class="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" /></svg>
+    <span class="font-semibold">{{ session.get_handoff_reason_display }}</span>
+    {% if session.handoff_professional %}<span>· pidió a {{ session.handoff_professional.display_name }}</span>{% endif %}
+    {% if session.handoff_requested_at %}<span>· hace {{ session.handoff_requested_at|timesince }}</span>{% endif %}
+    {% if session.handoff_escalated_at %}<span class="font-semibold">· sin atender: se avisó a todo el equipo</span>{% endif %}
+    <span class="text-content-subtle">El agente está en pausa hasta que alguien conteste o lo reactive.</span>
+</div>
+{% endif %}

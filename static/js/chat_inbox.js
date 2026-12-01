@@ -26,6 +26,7 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('chatInbox', (config) => ({
         sessionId: config.sessionId || null,
         agentPaused: config.agentPaused,
+        handoffReason: config.handoffReason || '',
         agentEnabled: config.agentEnabled,
         connection: window.acChats ? window.acChats.state : 'stopped',
         unseen: 0,
@@ -84,7 +85,10 @@ document.addEventListener('alpine:init', () => {
                     this.scheduleListRefresh();
                     break;
                 case 'session':
-                    if (isActive && event.agent_paused !== this.agentPaused) this.markStale();
+                    // El motivo de una petición de atención humana también cambia el hilo (banner):
+                    // puede llegar con el hilo ya en modo humano, sin que cambie `agent_paused`.
+                    if (isActive && (event.agent_paused !== this.agentPaused
+                        || (event.handoff_reason || '') !== this.handoffReason)) this.markStale();
                     this.scheduleListRefresh();
                     break;
                 case 'clinic':

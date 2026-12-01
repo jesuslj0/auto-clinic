@@ -87,6 +87,7 @@ def broadcast_session(session):
             'session_id': str(session.id),
             'unread_count': session.unread_count,
             'agent_paused': session.agent_paused,
+            'handoff_reason': session.handoff_reason,
             'last_message_at': _isoformat(session.last_message_at),
         },
     )

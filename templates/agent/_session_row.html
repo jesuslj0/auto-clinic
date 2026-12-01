@@ -30,7 +30,12 @@ Una conversación en la lista. Recibe `session`, `query` y `active_session_id`
             </span>
             {% comment %}A la derecha, junto al contador: lila de marca y el mismo
             icono de persona que el conmutador de la cabecera del hilo.{% endcomment %}
-            {% if session.agent_paused %}
+            {% if session.handoff_reason %}
+            <span class="ml-auto inline-flex flex-shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset {% if session.handoff_reason == 'urgent' %}bg-danger-soft text-danger ring-danger-line{% else %}bg-warning-soft text-warning ring-warning-line{% endif %}" title="{{ session.get_handoff_reason_display }}: el agente está en pausa">
+                <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" /></svg>
+                {% if session.handoff_reason == 'urgent' %}Urgencia{% else %}Pide persona{% endif %}<span class="sr-only"> ({{ session.get_handoff_reason_display }})</span>
+            </span>
+            {% elif session.agent_paused %}
             <span class="ml-auto inline-flex flex-shrink-0 items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-medium text-brand-fg ring-1 ring-inset ring-brand-line" title="Modo humano: el agente no responde en este chat">
                 <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" /></svg>
                 Humano<span class="sr-only"> (modo humano: el agente no responde)</span>
