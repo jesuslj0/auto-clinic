@@ -827,14 +827,16 @@ class ServiceChoiceField(forms.ModelChoiceField):
         return f'{obj.name} · {obj.price_display}'
 
 
-class PerformedProcedureForm(ErrorHighlightMixin, EpisodeSelectionMixin, forms.ModelForm):
-    """Registrar lo que se le ha hecho al paciente, con su importe congelado.
+class PerformedProcedureLineForm(ErrorHighlightMixin, forms.ModelForm):
+    """Una línea de procedimiento: servicio, importe cobrado, pie y zona.
 
-    Lo comparten las dos puertas de entrada —desde la cita y desde la ficha—,
-    porque lo que se registra es lo mismo y las reglas también. Lo único que
-    cambia es quién resuelve la visita, y eso es cosa de `clinical.procedures`.
+    Es lo que se repite cuando en una misma visita se hacen varios servicios, y
+    por eso vive aparte de `PerformedProcedureForm` (que añade lo que se decide
+    **una vez** por visita: episodio y fecha). Cada línea acaba en su propio
+    `PerformedProcedure`, con su importe congelado: dos servicios en una cita no
+    comparten precio, y el de cada uno puede diferir del catálogo.
 
-    Cuatro decisiones:
+    Dos decisiones:
 
     1. **Con precio variable, el importe se pide SIEMPRE.**
        `PerformedProcedure._freeze_from_catalog()` respeta el importe que se le
@@ -844,24 +846,17 @@ class PerformedProcedureForm(ErrorHighlightMixin, EpisodeSelectionMixin, forms.M
        factura, y para siempre, porque un importe ya congelado no se corrige — se
        da de baja el procedimiento y se registra otro. Así que si el servicio
        elegido tiene precio variable y no viene importe, es un error de campo.
-       Con precio fijo se acepta vacío y lo copia el catálogo.
+       Con precio fijo se acepta vacío y lo copia el catálogo; si se rellena, manda
+       lo tecleado (un descuento, un precio pactado…).
 
     2. **El servicio se valida contra el catálogo de la clínica DEL PACIENTE.**
        El modelo lo comprueba (`_validate_clinic`), pero eso sería una excepción;
        aquí el `queryset` ya está acotado, así que colar por POST el servicio de
        otro inquilino es un error de validación y no llega al modelo.
 
-    3. **La fecha se pide como día y la hora la pone la vista.** `performed_at`
-       es un instante y aquí solo se teclea el día; combinarlos es
-       responsabilidad de `moment()`, por lo mismo que en
-       `LesionObservationForm`: fechar a las 00:00 un registro retrospectivo lo
-       colocaría antes que todo lo demás de ese día en la ficha.
-
-    4. **La zona tratada es un código, nunca texto libre**, igual que en la
-       lesión: sobrevive a un rediseño del mapa y se puede agrupar.
+    La zona tratada es un código, nunca texto libre, igual que en la lesión: sobrevive
+    a un rediseño del mapa y se puede agrupar.
     """
-
-    episode_help_text = 'El procedimiento queda colgado del proceso asistencial al que pertenece.'
 
     service = ServiceChoiceField(
         label='Servicio realizado',
@@ -869,10 +864,6 @@ class PerformedProcedureForm(ErrorHighlightMixin, EpisodeSelectionMixin, forms.M
         empty_label='Selecciona el servicio…',
         widget=forms.Select(attrs={'class': FIELD_CLASS, 'x-model': 'servicio'}),
         help_text='Del catálogo de la clínica. Su nombre y su importe se congelan al guardar.',
-    )
-    performed_on = forms.DateField(
-        label='Fecha',
-        widget=forms.DateInput(attrs={'type': 'date', 'class': FIELD_CLASS}, format='%Y-%m-%d'),
     )
 
     class Meta:
@@ -884,17 +875,11 @@ class PerformedProcedureForm(ErrorHighlightMixin, EpisodeSelectionMixin, forms.M
             'affected_zone': 'Zona tratada',
         }
 
-    def __init__(self, *args, patient, professional=None, episode=None, **kwargs):
-        """`episode` fijo salta la elección: es el caso de la cita que ya tiene visita."""
+    def __init__(self, *args, patient, **kwargs):
         super().__init__(*args, **kwargs)
         from services.models import Service
 
         self.patient = patient
-        self.professional = professional
-        #: Episodio ya resuelto (la visita de la cita trae el suyo). Cuando llega,
-        #: no se pregunta: elegir otro colgaría el procedimiento de un proceso
-        #: distinto al de la visita en la que se hizo.
-        self.fixed_episode = episode
 
         services = Service.objects.filter(clinic_id=patient.clinic_id, is_active=True)
         self.fields['service'].queryset = services
@@ -912,10 +897,63 @@ class PerformedProcedureForm(ErrorHighlightMixin, EpisodeSelectionMixin, forms.M
         self.fields['frozen_price'].help_text = (
             'Obligatorio cuando el servicio tiene precio variable: se cobra por lo '
             'que se ha hecho, no por el mínimo de la ficha. Con precio fijo se puede '
-            'dejar vacío y se copia del catálogo.'
+            'dejar vacío (se copia del catálogo) o poner otro importe.'
         )
         for name in ('laterality', 'affected_zone'):
             self.fields[name].widget.attrs['class'] = FIELD_CLASS
+
+    def clean(self):
+        cleaned = super().clean()
+        service = cleaned.get('service')
+        if service is not None and service.has_variable_price and cleaned.get('frozen_price') is None:
+            self.add_error(
+                'frozen_price',
+                f'«{service.name}» tiene precio variable ({service.price_display}): indica '
+                'el importe que se ha cobrado. Se congela y después no se puede corregir.',
+            )
+        return cleaned
+
+    @property
+    def needs_price_now(self):
+        """¿El servicio ya elegido exige importe? Para repintar con el error puesto."""
+        value = self.data.get(self.add_prefix('service')) if self.is_bound else None
+        return str(value) in self.variable_price_service_ids if value else False
+
+
+class PerformedProcedureForm(EpisodeSelectionMixin, PerformedProcedureLineForm):
+    """Registrar lo que se le ha hecho al paciente, con su importe congelado.
+
+    Lo comparten las dos puertas de entrada —desde la cita y desde la ficha—,
+    porque lo que se registra es lo mismo y las reglas también. Lo único que
+    cambia es quién resuelve la visita, y eso es cosa de `clinical.procedures`.
+
+    Es la primera línea (servicio, importe, pie, zona: ver
+    `PerformedProcedureLineForm`) más lo que se decide una vez por visita. Si se
+    hicieron más servicios, van como líneas extra (`extra_lines_formset`) y comparten
+    episodio, visita y fecha.
+
+    La fecha se pide como día y la hora la pone la vista. `performed_at` es un
+    instante y aquí solo se teclea el día; combinarlos es responsabilidad de
+    `moment()`, por lo mismo que en `LesionObservationForm`: fechar a las 00:00 un
+    registro retrospectivo lo colocaría antes que todo lo demás de ese día en la ficha.
+    """
+
+    episode_help_text = 'El procedimiento queda colgado del proceso asistencial al que pertenece.'
+
+    performed_on = forms.DateField(
+        label='Fecha',
+        widget=forms.DateInput(attrs={'type': 'date', 'class': FIELD_CLASS}, format='%Y-%m-%d'),
+    )
+
+    def __init__(self, *args, patient, professional=None, episode=None, **kwargs):
+        """`episode` fijo salta la elección: es el caso de la cita que ya tiene visita."""
+        super().__init__(*args, patient=patient, **kwargs)
+
+        self.professional = professional
+        #: Episodio ya resuelto (la visita de la cita trae el suyo). Cuando llega,
+        #: no se pregunta: elegir otro colgaría el procedimiento de un proceso
+        #: distinto al de la visita en la que se hizo.
+        self.fixed_episode = episode
 
         if self.fixed_episode is None:
             self.build_episode_fields(patient)
@@ -935,14 +973,6 @@ class PerformedProcedureForm(ErrorHighlightMixin, EpisodeSelectionMixin, forms.M
         cleaned = super().clean()
         if self.fixed_episode is None:
             self.validate_episode_choice(cleaned)
-
-        service = cleaned.get('service')
-        if service is not None and service.has_variable_price and cleaned.get('frozen_price') is None:
-            self.add_error(
-                'frozen_price',
-                f'«{service.name}» tiene precio variable ({service.price_display}): indica '
-                'el importe que se ha cobrado. Se congela y después no se puede corregir.',
-            )
         return cleaned
 
     # -- salida -------------------------------------------------------------
@@ -957,11 +987,38 @@ class PerformedProcedureForm(ErrorHighlightMixin, EpisodeSelectionMixin, forms.M
             return now
         return timezone.make_aware(datetime.combine(performed_on, now.time()), now.tzinfo)
 
-    @property
-    def needs_price_now(self):
-        """¿El servicio ya elegido exige importe? Para repintar con el error puesto."""
-        value = self.data.get(self.add_prefix('service')) if self.is_bound else None
-        return str(value) in self.variable_price_service_ids if value else False
+
+#: Servicios extra que caben en una misma visita, además del primero. Un tope
+#: razonable: son filas que el formulario pinta de antemano (ver
+#: `_procedure_form_fields.html`) y una visita con más de seis servicios es
+#: otra cosa.
+MAX_EXTRA_PROCEDURE_LINES = 5
+
+_ExtraLinesFormSet = forms.formset_factory(
+    PerformedProcedureLineForm,
+    extra=MAX_EXTRA_PROCEDURE_LINES,
+    max_num=MAX_EXTRA_PROCEDURE_LINES,
+    validate_max=True,
+)
+
+
+def extra_lines_formset(data=None, *, patient):
+    """Las líneas de servicio adicionales de la visita (prefijo `extra`).
+
+    Una fila sin tocar se ignora (`empty_permitted`): el formulario trae
+    `MAX_EXTRA_PROCEDURE_LINES` filas y el usuario rellena las que necesita. Una
+    fila a medias —importe sin servicio— sí es un error.
+    """
+    if data is not None and 'extra-TOTAL_FORMS' not in data:
+        # Un POST sin el bloque de líneas extra (un cliente anterior a ellas, un
+        # formulario que no las pinta) es un POST con cero líneas, no un error de
+        # «ManagementForm manipulado».
+        data = data.copy()
+        data.update({
+            'extra-TOTAL_FORMS': '0', 'extra-INITIAL_FORMS': '0',
+            'extra-MIN_NUM_FORMS': '0', 'extra-MAX_NUM_FORMS': str(MAX_EXTRA_PROCEDURE_LINES),
+        })
+    return _ExtraLinesFormSet(data, prefix='extra', form_kwargs={'patient': patient})
 
 
 # ---------------------------------------------------------------------------

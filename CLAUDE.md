@@ -142,6 +142,13 @@ touching it — see `clinical/README.md` for the full picture:
   a service neither cascades nor emits an unaudited bulk `UPDATE`). The frozen
   fields, the visit and the service are immutable afterwards; the treated zone is
   coded, never free text.
+- **Several services in one visit, each with its own price.** The procedure form (from the appointment
+  and from the patient file) takes the first service plus up to 5 extra lines (`extra_lines_formset`,
+  prefix `extra`, `MAX_EXTRA_PROCEDURE_LINES`). Each line is its own `PerformedProcedure` with its own
+  frozen price: a typed «Importe cobrado» wins over the catalogue even for a fixed-price service, empty
+  copies the catalogue, and a variable-price service always needs one (per line). Lines share episode,
+  visit and date, and `record_procedures()` saves them in one transaction. The appointment itself still
+  has a single `service` (scheduling); multi-service *appointments* are not built.
 - **Alerts derive from the anamnesis by `Question.code`, never by text or
   order.** Rules live as data in `clinical/rules.py`; `evaluate_snapshot()` is
   pure (no DB) and `clinical/derivation.py` does the DB work, triggered by an

@@ -47,8 +47,10 @@ from appointments.services import (
     update_appointment,
 )
 from appointments.serializers import AppointmentSerializer, ProfessionalScheduleSerializer, ProfessionalSerializer
-from clinical.forms import PerformedProcedureForm, VisitOpenForm
-from clinical.procedures import open_episode, record_procedure, visit_for_appointment
+from clinical.forms import PerformedProcedureForm, VisitOpenForm, extra_lines_formset
+from clinical.procedures import (
+    describe_recorded, open_episode, record_procedures, visit_for_appointment,
+)
 from audit.mixins import AccessLogMixin, log_access
 from audit.models import AccessLog
 from core.authentication import ClinicAgent
@@ -1340,6 +1342,9 @@ class AppointmentProcedureCreateView(AccessLogMixin, LoginRequiredMixin, Templat
             episode=self.visit.episode if self.visit else None,
         )
 
+    def get_extra_lines(self, data=None):
+        return extra_lines_formset(data, patient=self.appointment.patient)
+
     def setup_appointment(self):
         self.appointment = self.get_appointment()
         self.visit = self.get_existing_visit() if self.appointment.patient_id else None
@@ -1358,6 +1363,7 @@ class AppointmentProcedureCreateView(AccessLogMixin, LoginRequiredMixin, Templat
         # las citas del agente nacen con `patient` vacío si no se abrió ficha.
         if self.appointment.patient_id:
             context.setdefault('form', self.get_form())
+            context.setdefault('extra_lines', self.get_extra_lines())
             # Lo normal es que se haya hecho lo que se reservó.
             form = context['form']
             if not form.is_bound and self.appointment.service_id:
@@ -1373,19 +1379,24 @@ class AppointmentProcedureCreateView(AccessLogMixin, LoginRequiredMixin, Templat
             raise PermissionDenied('La cita no tiene ficha de paciente asociada.')
 
         form = self.get_form(data=request.POST)
-        if not form.is_valid():
-            return self.render_to_response(self.get_context_data(form=form))
+        extra_lines = self.get_extra_lines(request.POST)
+        # Las dos se validan siempre: así el error de una línea no esconde el de otra.
+        valid = form.is_valid() & extra_lines.is_valid()
+        if not valid:
+            return self.render_to_response(
+                self.get_context_data(form=form, extra_lines=extra_lines)
+            )
 
-        procedure = record_procedure(
+        procedures = record_procedures(
             form,
             patient=self.appointment.patient,
             professional=self.get_professional(),
             appointment=self.appointment,
+            extra_lines=extra_lines,
         )
         messages.success(
             request,
-            f'Registrado «{procedure.frozen_service_name}» por {procedure.frozen_price} € '
-            f'en la cita de {procedure.performed_at:%d/%m/%Y}.',
+            f'{describe_recorded(procedures)} en la cita de {procedures[0].performed_at:%d/%m/%Y}.',
         )
         return redirect('core:dashboard-manage-appointment', appointment_id=self.appointment.pk)
 

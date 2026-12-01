@@ -360,3 +360,157 @@ class TestContadorEnElDetalle:
         url = reverse('patients:tab-procedures', args=[patient_a.pk])
         panel_client.get(url)
         assert AccessLog.objects.filter(path=url, patient_id=patient_a.pk).exists()
+
+
+# ---------------------------------------------------------------------------
+# Varios servicios en la misma visita
+# ---------------------------------------------------------------------------
+
+def _con_extras(datos, *lineas):
+    """Añade líneas extra (`dict` con service/frozen_price/…) al POST, con su formset."""
+    datos = dict(datos)
+    datos.update({
+        'extra-TOTAL_FORMS': '5', 'extra-INITIAL_FORMS': '0',
+        'extra-MIN_NUM_FORMS': '0', 'extra-MAX_NUM_FORMS': '5',
+    })
+    for i, linea in enumerate(lineas):
+        for campo, valor in linea.items():
+            datos[f'extra-{i}-{campo}'] = valor
+    return datos
+
+
+@pytest.fixture
+def servicio_barato(db, clinic_a):
+    return Service.objects.create(
+        clinic=clinic_a, name='Fresado', duration_minutes=15, price=Decimal('10.00'),
+    )
+
+
+@pytest.mark.django_db
+class TestVariosServicios:
+    def test_desde_la_cita_se_crea_un_procedimiento_por_linea(
+        self, panel_client, cita, service_a, servicio_barato
+    ):
+        response = panel_client.post(
+            _url_cita(cita),
+            _con_extras(_datos(service_a), {'service': servicio_barato.pk, 'frozen_price': ''}),
+        )
+
+        assert response.status_code == 302
+        nombres = set(PerformedProcedure.objects.values_list('frozen_service_name', flat=True))
+        assert nombres == {service_a.name, servicio_barato.name}
+
+    def test_comparten_visita_episodio_y_fecha(self, panel_client, cita, service_a, servicio_barato):
+        panel_client.post(
+            _url_cita(cita), _con_extras(_datos(service_a), {'service': servicio_barato.pk})
+        )
+        assert Visit.objects.count() == 1
+        assert Episode.objects.count() == 1
+        a, b = PerformedProcedure.objects.all()
+        assert a.visit_id == b.visit_id
+        assert a.performed_at == b.performed_at
+        assert Visit.objects.get().appointment_id == cita.pk
+
+    def test_cada_linea_congela_su_propio_importe(
+        self, panel_client, cita, service_a, servicio_barato
+    ):
+        """El importe tecleado manda sobre el del catálogo, línea a línea."""
+        panel_client.post(
+            _url_cita(cita),
+            _con_extras(
+                _datos(service_a, frozen_price='25.00'),
+                {'service': servicio_barato.pk, 'frozen_price': '7.50'},
+            ),
+        )
+        por_nombre = {p.frozen_service_name: p.frozen_price for p in PerformedProcedure.objects.all()}
+        assert por_nombre == {service_a.name: Decimal('25.00'), servicio_barato.name: Decimal('7.50')}
+
+    def test_linea_sin_importe_copia_el_catalogo(self, panel_client, cita, service_a, servicio_barato):
+        panel_client.post(
+            _url_cita(cita), _con_extras(_datos(service_a), {'service': servicio_barato.pk})
+        )
+        extra = PerformedProcedure.objects.get(frozen_service_name=servicio_barato.name)
+        assert extra.frozen_price == Decimal('10.00')
+
+    def test_filas_sin_tocar_se_ignoran(self, panel_client, cita, service_a):
+        panel_client.post(_url_cita(cita), _con_extras(_datos(service_a)))
+        assert PerformedProcedure.objects.count() == 1
+
+    def test_se_puede_repetir_el_mismo_servicio(self, panel_client, cita, service_a):
+        panel_client.post(
+            _url_cita(cita), _con_extras(_datos(service_a), {'service': service_a.pk})
+        )
+        assert PerformedProcedure.objects.count() == 2
+
+    def test_la_linea_extra_variable_sin_importe_se_rechaza_y_no_guarda_nada(
+        self, panel_client, cita, service_a, servicio_variable
+    ):
+        response = panel_client.post(
+            _url_cita(cita),
+            _con_extras(_datos(service_a), {'service': servicio_variable.pk, 'frozen_price': ''}),
+        )
+        assert response.status_code == 200
+        assert 'frozen_price' in response.context['extra_lines'].forms[0].errors
+        assert not PerformedProcedure.objects.exists()
+        assert not Visit.objects.exists()
+        assert not Episode.objects.exists()
+
+    def test_el_error_de_la_primera_linea_no_esconde_el_de_las_extra(
+        self, panel_client, cita, servicio_variable
+    ):
+        response = panel_client.post(
+            _url_cita(cita),
+            _con_extras(
+                _datos(servicio_variable), {'service': servicio_variable.pk},
+            ),
+        )
+        assert 'frozen_price' in response.context['form'].errors
+        assert 'frozen_price' in response.context['extra_lines'].forms[0].errors
+
+    def test_importe_sin_servicio_es_un_error(self, panel_client, cita, service_a):
+        response = panel_client.post(
+            _url_cita(cita), _con_extras(_datos(service_a), {'frozen_price': '5.00'})
+        )
+        assert response.status_code == 200
+        assert 'service' in response.context['extra_lines'].forms[0].errors
+        assert not PerformedProcedure.objects.exists()
+
+    def test_servicio_de_otra_clinica_en_una_linea_extra_se_rechaza(
+        self, panel_client, cita, service_a, service_b
+    ):
+        response = panel_client.post(
+            _url_cita(cita), _con_extras(_datos(service_a), {'service': service_b.pk})
+        )
+        assert response.status_code == 200
+        assert 'service' in response.context['extra_lines'].forms[0].errors
+        assert not PerformedProcedure.objects.exists()
+
+    def test_desde_la_ficha_tambien(self, panel_client, patient_a, service_a, servicio_barato):
+        response = panel_client.post(
+            _url_ficha(patient_a),
+            _con_extras(_datos(service_a), {'service': servicio_barato.pk, 'frozen_price': '4.00'}),
+        )
+        assert response.status_code == 302
+        assert PerformedProcedure.objects.count() == 2
+        assert Visit.objects.count() == 1
+
+    def test_el_aviso_resume_los_servicios_y_el_total(
+        self, panel_client, cita, service_a, servicio_barato
+    ):
+        response = panel_client.post(
+            _url_cita(cita),
+            _con_extras(
+                _datos(service_a, frozen_price='20.00'),
+                {'service': servicio_barato.pk, 'frozen_price': '5.00'},
+            ),
+            follow=True,
+        )
+        texto = ' '.join(str(m) for m in response.context['messages'])
+        assert 'Registrados 2 servicios' in texto
+        assert 'total de 25.00 €' in texto
+
+    def test_el_formulario_pinta_las_filas_extra(self, panel_client, cita):
+        html = panel_client.get(_url_cita(cita)).content.decode()
+        assert 'extra-TOTAL_FORMS' in html
+        assert 'name="extra-4-service"' in html
+        assert 'Añadir otro servicio' in html

@@ -23,6 +23,7 @@ from clinical.forms import (
     LesionObservationForm,
     LesionResolveForm,
     PerformedProcedureForm,
+    extra_lines_formset,
 )
 from clinical.models import (
     ClinicalAlert,
@@ -38,7 +39,7 @@ from clinical.models import (
     SignedConsent,
     Visit,
 )
-from clinical.procedures import record_procedure
+from clinical.procedures import describe_recorded, record_procedures
 from core.authentication import ClinicAgent
 from core.mixins import BulkCreateMixin, BulkUpdateMixin, ClinicAdminRequiredMixin, ExportMixin, is_clinic_admin
 from core.permissions import IsAgentClinicKey, IsStaffOrAdmin
@@ -1708,20 +1709,23 @@ class PatientProcedureCreateView(
         lectura no quedaría registrada."""
         context = super().get_context_data(**kwargs)
         context.setdefault('form', self.get_form())
+        context.setdefault('extra_lines', extra_lines_formset(patient=self.object))
         context['cancel_url'] = reverse('patients:tab-procedures', args=[self.object.pk])
         return context
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
         form = self.get_form(data=request.POST)
-        if not form.is_valid():
-            return self.render_to_response(self.get_context_data(form=form))
+        extra_lines = extra_lines_formset(request.POST, patient=self.object)
+        # Las dos se validan siempre: así el error de una línea no esconde el de otra.
+        if not (form.is_valid() & extra_lines.is_valid()):
+            return self.render_to_response(
+                self.get_context_data(form=form, extra_lines=extra_lines)
+            )
 
-        procedure = record_procedure(
-            form, patient=self.object, professional=self.get_professional()
+        procedures = record_procedures(
+            form, patient=self.object, professional=self.get_professional(),
+            extra_lines=extra_lines,
         )
-        messages.success(
-            request,
-            f'Registrado «{procedure.frozen_service_name}» por {procedure.frozen_price} €.',
-        )
+        messages.success(request, f'{describe_recorded(procedures)}.')
         return redirect('patients:tab-procedures', id=self.object.pk)

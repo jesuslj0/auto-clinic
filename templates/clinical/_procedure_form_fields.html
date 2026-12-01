@@ -118,6 +118,82 @@ Dos cosas que hace el marcado y conviene no deshacer:
     </div>
 </div>
 
+{# --- Más servicios en la misma visita ---------------------------------- #}
+{% comment %}
+Cada fila extra es un procedimiento más, con su servicio, su importe, su pie y su zona;
+comparten episodio, visita y fecha con el de arriba. El formulario trae todas las filas
+(`extra_lines`, prefijo `extra`) y Alpine solo enseña las activas: la inactiva va en un
+`<fieldset disabled>`, así que no viaja en el POST y el servidor la ve sin tocar. Quitar una
+fila es desactivarla. El aviso de precio variable usa `variables`, del `x-data` del
+formulario que incluye esto.
+{% endcomment %}
+{% if extra_lines %}
+<div class="space-y-3 border-t border-line pt-5"
+     x-data="{ activas: [{% for row in extra_lines %}{{ row.has_changed|yesno:'true,false' }}{% if not forloop.last %}, {% endif %}{% endfor %}],
+               get quedan() { return this.activas.includes(false); },
+               anadir() { const i = this.activas.indexOf(false); if (i !== -1) this.activas[i] = true; } }">
+    {{ extra_lines.management_form }}
+    {% for error in extra_lines.non_form_errors %}<p class="text-xs text-danger">{{ error }}</p>{% endfor %}
+
+    <div>
+        <p class="text-sm font-medium text-content-muted">Otros servicios de esta visita</p>
+        <p class="mt-0.5 text-xs text-content-faint">
+            Cada uno se registra como un procedimiento aparte, con su importe. Mismo episodio y misma fecha.
+        </p>
+    </div>
+
+    {% for row in extra_lines %}
+    <div x-show="activas[{{ forloop.counter0 }}]" {% if not row.has_changed %}x-cloak{% endif %}>
+        <fieldset :disabled="!activas[{{ forloop.counter0 }}]"
+                  class="space-y-3 rounded-2xl bg-muted p-4 ring-1 ring-line"
+                  x-data="{ servicio: '{{ row.service.value|default_if_none:'' }}' }">
+            <div class="flex items-center justify-between gap-3">
+                <label for="{{ row.service.id_for_label }}" class="text-sm font-medium text-content-muted">
+                    Servicio adicional {{ forloop.counter }}
+                </label>
+                <button type="button" class="text-xs font-medium text-danger hover:underline"
+                        @click="activas[{{ forloop.counter0 }}] = false">Quitar</button>
+            </div>
+            {% for error in row.non_field_errors %}<p class="text-xs text-danger">{{ error }}</p>{% endfor %}
+            <div>
+                {{ row.service }}
+                {% if row.service.errors %}
+                <p class="mt-1.5 text-xs text-danger">{{ row.service.errors|join:", " }}</p>
+                {% endif %}
+            </div>
+            <div class="grid gap-3 sm:grid-cols-3">
+                <div>
+                    <label for="{{ row.frozen_price.id_for_label }}" class="mb-1.5 block text-xs font-medium text-content-muted">
+                        {{ row.frozen_price.label }}<span x-show="variables.includes(String(servicio))" x-cloak class="ml-0.5 text-danger" aria-label="obligatorio">*</span>
+                    </label>
+                    {{ row.frozen_price }}
+                    <p x-show="variables.includes(String(servicio))" x-cloak class="mt-1 text-xs text-warning">Precio variable: indica el importe real.</p>
+                    {% if row.frozen_price.errors %}
+                    <p class="mt-1.5 text-xs text-danger">{{ row.frozen_price.errors|join:", " }}</p>
+                    {% endif %}
+                </div>
+                <div>
+                    <label for="{{ row.laterality.id_for_label }}" class="mb-1.5 block text-xs font-medium text-content-muted">{{ row.laterality.label }}</label>
+                    {{ row.laterality }}
+                </div>
+                <div>
+                    <label for="{{ row.affected_zone.id_for_label }}" class="mb-1.5 block text-xs font-medium text-content-muted">{{ row.affected_zone.label }}</label>
+                    {{ row.affected_zone }}
+                </div>
+            </div>
+        </fieldset>
+    </div>
+    {% endfor %}
+
+    <button type="button" class="btn-secondary" x-show="quedan" @click="anadir()">
+        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+        </svg>
+        Añadir otro servicio
+    </button>
+</div>
+{% endif %}
+
 <p class="text-xs text-content-faint">
     El nombre del servicio y su importe se <span class="font-semibold text-content-subtle">congelan</span> al
     guardar: una subida de tarifas no reescribirá lo que costó hoy. Para corregir un importe hay que dar
