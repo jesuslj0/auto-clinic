@@ -393,3 +393,18 @@ class TestListasCortasDelPanel:
         row = revenue['unbilled_by_patient'][0]
         assert row['patient_id'] == patient_a.pk and row['count'] == 1
         assert row['amount'] == procedure_a.frozen_price
+
+
+
+@pytest.mark.django_db
+def test_sin_facturar_lleva_a_los_procedimientos_pendientes(client, admin_user, procedure_a):
+    """La tarjeta «Sin facturar» del panel va al listado de procedimientos sin factura
+    de cualquier fecha (lo que cuenta), no al de facturas."""
+    from django.urls import reverse
+
+    client.force_login(admin_user)
+    html = client.get(reverse('core:dashboard')).content.decode()
+    href = reverse('clinical:procedure-list') + '?cobro=pendiente&amp;desde=&amp;hasta='
+    assert f'href="{href}"' in html
+    listed = client.get(href.replace('&amp;', '&')).content.decode()
+    assert reverse('clinical:procedure-detail', args=[procedure_a.pk]) in listed

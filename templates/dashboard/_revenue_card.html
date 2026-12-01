@@ -155,7 +155,8 @@ semánticos, así que el tema claro y el oscuro salen solos.
                 {{ revenue.unpaid_count }} factura{{ revenue.unpaid_count|pluralize }} con saldo.
             </p>
         </a>
-        <a href="{% url 'billing:invoice-list' %}"
+        {# A los procedimientos sin factura, de cualquier fecha (`desde`/`hasta` vacíos): los mismos que cuenta la cifra. #}
+        <a href="{% url 'clinical:procedure-list' %}?cobro=pendiente&amp;desde=&amp;hasta="
            class="rounded-2xl bg-muted p-3 ring-1 ring-info-line transition hover:bg-surface-raised hover:ring-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info">
             <span class="flex items-center gap-1.5">
                 <span aria-hidden="true" class="h-2 w-2 flex-shrink-0 rounded-full bg-info"></span>

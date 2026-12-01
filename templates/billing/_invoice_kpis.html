@@ -15,17 +15,17 @@ mientras que «pendiente de cobro» ya está facturado y lo que falta es que ent
 el dinero. Lo primero es un documento que hay que hacer; lo segundo, dinero que
 hay que reclamar.
 
-**Solo son clicables tres de las cinco, y es a propósito.** Una tarjeta lleva a
+**Son clicables cuatro de las cinco, y es a propósito.** Una tarjeta lleva a
 una lista únicamente cuando esa lista contiene exactamente lo que la cifra
 cuenta; si no, pinchar y ver otra cosa es peor que no poder pinchar:
 
 - «Facturas» ya cuenta lo que se está viendo — su lista es la de abajo, y no hay
   a dónde ir.
-- «Pendiente de facturar» cuenta PROCEDIMIENTOS, no facturas. No hay ninguna
-  lista de procedimientos sin facturar a la que mandar; llevar al alta de
-  facturas no enseñaría estos, porque esa pantalla empieza por elegir paciente.
+- «Pendiente de facturar» cuenta PROCEDIMIENTOS, no facturas: lleva al listado
+  global de procedimientos con «sin facturar» y sin límite de fechas, que son
+  justo los que cuenta. No alterna: es otra pantalla.
 
-Las tres que sí llevan conservan el resto de filtros (`{% templatetag openblock %} invoice_query {% templatetag closeblock %}`) y **alternan**:
+Las tres de facturas que llevan conservan el resto de filtros (`{% templatetag openblock %} invoice_query {% templatetag closeblock %}`) y **alternan**:
 si su filtro ya está puesto —y entonces la tarjeta va marcada con su color— el
 mismo clic lo quita. Sin eso, pinchar una tarjeta ya activa no haría nada y
 parecería que la página se ha roto.
@@ -120,11 +120,13 @@ parecería que la página se ha roto.
     </a>
 
     {% comment %}
-    Pendiente de facturar. NO es un enlace: cuenta procedimientos, no facturas, y
-    no existe ninguna lista de procedimientos sin facturar a la que llevar. El
-    borde de aviso lo distingue de la tarjeta de al lado.
+    Pendiente de facturar → el listado global de procedimientos filtrado por «sin
+    facturar» y sin límite de fechas: cuenta procedimientos, no facturas, y es esa
+    lista la que dice qué falta por facturar. El borde de aviso la distingue de la
+    tarjeta de al lado.
     {% endcomment %}
-    <div class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-warning-line">
+    <a href="{% url 'clinical:procedure-list' %}?cobro=pendiente&amp;desde=&amp;hasta="
+       class="group block rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-warning-line transition hover:ring-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning">
         <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
                 <p class="text-sm font-medium text-content-subtle">Pendiente de facturar</p>
@@ -139,7 +141,7 @@ parecería que la página se ha roto.
                 </svg>
             </span>
         </div>
-    </div>
+    </a>
 
     {% comment %}
     Pendiente de cobro → `cobro=pending`, que agrupa impagadas y parciales:

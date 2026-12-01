@@ -2,11 +2,11 @@
 
 Una tarjeta es un enlace solo cuando la lista a la que va contiene EXACTAMENTE
 lo que la cifra cuenta. Pinchar un número y ver otra cosa es peor que no poder
-pincharlo, así que dos de las cinco no llevan a ningún sitio a propósito: el
-recuento de facturas ya está mirando su propia lista, y lo pendiente de facturar
-cuenta procedimientos, para los que no hay listado.
+pincharlo: el recuento de facturas no lleva a ningún sitio (ya está mirando su
+propia lista), y lo pendiente de facturar lleva al listado de procedimientos sin
+facturar, de cualquier fecha, que es lo que cuenta.
 
-Las tres que sí llevan conservan el resto de filtros y alternan: si su filtro ya
+Las tres de facturas conservan el resto de filtros y alternan: si su filtro ya
 está puesto, el mismo clic lo quita.
 """
 import re
@@ -68,11 +68,15 @@ class TestQueTarjetasLlevanAAlgunSitio:
 
         assert not card.startswith('<a ')
 
-    def test_pendiente_de_facturar_no_es_un_enlace(self, panel_client, procedure_a):
-        """Cuenta procedimientos, y no hay listado de procedimientos sin facturar."""
+    def test_pendiente_de_facturar_lleva_a_los_procedimientos_sin_facturar(self, panel_client, procedure_a):
+        """Cuenta procedimientos: lleva a ellos, sin límite de fechas, no a las facturas."""
         card = _card(panel_client.get(LIST_URL).content.decode(), 'Pendiente de facturar')
 
-        assert not card.startswith('<a ')
+        assert card.startswith('<a ')
+        href = re.search(r'href="([^"]+)"', card).group(1).replace('&amp;', '&')
+        assert href == reverse('clinical:procedure-list') + '?cobro=pendiente&desde=&hasta='
+        listed = panel_client.get(href).content.decode()
+        assert reverse('clinical:procedure-detail', args=[procedure_a.pk]) in listed
 
 
 @pytest.mark.django_db
