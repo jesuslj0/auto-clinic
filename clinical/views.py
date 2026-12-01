@@ -348,6 +348,7 @@ class VisitDetailView(AccessLogMixin, LoginRequiredMixin, DetailView):
             'has_signed': any(n.status == ClinicalNote.Status.SIGNED for n in notes),
             'procedures': procedures,
             'procedures_total': sum((p.frozen_price for p in procedures), Decimal('0.00')),
+            'unbilled_count': sum(1 for p in procedures if p.invoice_id is None),
         })
         return context
 

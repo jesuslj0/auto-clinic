@@ -620,7 +620,7 @@ LEDGER_PARTS = [('T1', '1.er trimestre'), ('T2', '2.º trimestre'), ('T3', '3.er
 
 
 class LedgerMixin(ClinicMemberMixin):
-    section = 'purchase_ledger'
+    section = 'ledgers'
 
     def get_period(self, request):
         """Periodo pedido, o el trimestre en curso. Uno inválido es un 404, no un 500."""

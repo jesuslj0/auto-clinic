@@ -72,6 +72,13 @@ se lee en su propia pantalla. Los importes son los congelados de cada procedimie
             {% if visit.appointment_id %}
             <a href="{% url 'appointments:procedure-create' visit.appointment_id %}" class="btn-primary">Añadir procedimiento</a>
             {% endif %}
+            {% if unbilled_count %}
+            <form method="post" action="{% url 'billing:invoice-from-visit' visit.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="btn-secondary">Facturar ({{ unbilled_count }})</button>
+            </form>
+            {% endif %}
         </div>
     </section>
 

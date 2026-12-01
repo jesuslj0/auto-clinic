@@ -1,0 +1,5 @@
+{% comment %}Los dos libros registro. `current`: issued | received. Conserva el periodo elegido.{% endcomment %}
+<nav class="flex gap-1 overflow-x-auto rounded-2xl bg-muted p-1 sm:w-fit" aria-label="Libros registro">
+    <a href="{% url 'billing:ledger' %}?year={{ year }}&part={{ part }}" class="whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition {% if current == 'issued' %}bg-surface text-content shadow-sm{% else %}text-content-subtle hover:text-content{% endif %}" {% if current == 'issued' %}aria-current="page"{% endif %}>Facturas emitidas</a>
+    <a href="{% url 'purchases:ledger' %}?year={{ year }}&part={{ part }}" class="whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition {% if current == 'received' %}bg-surface text-content shadow-sm{% else %}text-content-subtle hover:text-content{% endif %}" {% if current == 'received' %}aria-current="page"{% endif %}>Facturas recibidas</a>
+</nav>

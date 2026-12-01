@@ -233,15 +233,26 @@ def test_una_factura_saldada_no_ofrece_registrar_cobro(panel, issued_invoice_a):
 def test_el_panel_no_hace_una_consulta_por_cobro(
     django_assert_max_num_queries, panel, issued_invoice_a,
 ):
-    for _ in range(5):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    def queries():
+        with CaptureQueriesContext(connection) as ctx:
+            response = panel.get(detail_url(issued_invoice_a))
+        assert response.status_code == 200
+        return len(ctx.captured_queries)
+
+    Payment.objects.create(invoice=issued_invoice_a, amount=Decimal('10.00'), method=Payment.Method.CARD)
+    with_one = queries()
+    for _ in range(4):
         Payment.objects.create(
             invoice=issued_invoice_a, amount=Decimal('10.00'), method=Payment.Method.CARD,
         )
 
-    # Sesión, usuario, factura (con su subconsulta), cobros, AccessLog… El
-    # margen es amplio a propósito: lo que se vigila es que NO crezca con los
-    # recibos, y leyendo `payment.created_by` por fila esto se dispararía.
-    with django_assert_max_num_queries(12):
-        response = panel.get(detail_url(issued_invoice_a))
-
-    assert response.status_code == 200
+    # Lo que se vigila es que NO crezca con los recibos: leyendo `payment.created_by`
+    # o sus devoluciones por fila, esto se dispararía. La base fija (sesión, usuario,
+    # factura, cobros y sus devoluciones, rectificativa, enlaces del paciente, estado
+    # del chat, AccessLog…) tiene su propio techo, con margen.
+    assert queries() == with_one
+    with django_assert_max_num_queries(16):
+        panel.get(detail_url(issued_invoice_a))

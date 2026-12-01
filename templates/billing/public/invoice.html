@@ -1,0 +1,18 @@
+{% extends 'intake/base.html' %}
+{% load patient_extras %}
+{% block title %}Tu factura · {{ invoice.clinic.name }}{% endblock %}
+{% block content %}
+{% comment %}
+Página pública de la factura. Sin sesión y sin nada clínico: clínica, número, fecha e
+importe. Los servicios van en el PDF, que se descarga al pulsar (y deja AccessLog).
+{% endcomment %}
+<section class="card card--center">
+    <p class="eyebrow">{{ invoice.clinic.name }}</p>
+    <h1>Factura {{ invoice.number }}</h1>
+    <p>Fecha: {{ invoice.issued_at|date:"d/m/Y" }} · Importe: {{ invoice.total|euros }}</p>
+    <div class="actions">
+        <a class="button" href="{% url 'invoice_public:pdf' token %}">Descargar la factura (PDF)</a>
+    </div>
+    <p class="note">Este enlace es personal y caduca el {{ link.expires_at|date:"d/m/Y" }}. No lo compartas.</p>
+</section>
+{% endblock %}

@@ -453,6 +453,14 @@ class PatientInvoiceDetailView(
             # invitaría a tocar el objeto en vez de la copia congelada.
             context['payments'] = list(invoice.payments.chronological().prefetch_related('refunds'))
             context['rectification'] = invoice.rectification if invoice.is_issued else None
+            context['share_links'] = list(invoice.share_links.all()[:5])
+            chat_open = False
+            if invoice.is_issued and invoice.patient_id:
+                from agent.services import patient_chat_access
+
+                _, chat_state = patient_chat_access(invoice.patient)
+                chat_open = chat_state == 'open'
+            context['chat_open'] = chat_open
         return context
 
 

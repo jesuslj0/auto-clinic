@@ -347,6 +347,15 @@ marcado.
                             Ver procedimientos
                         </a>
                         {% endif %}
+                        {% if unbilled_count %}
+                        <form method="post" action="{% url 'billing:invoice-from-appointment' appointment.id %}" class="max-sm:flex-1">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            <button type="submit" class="btn-secondary w-full" title="Crea un borrador de factura con lo pendiente de esta cita">
+                                Facturar ({{ unbilled_count }})
+                            </button>
+                        </form>
+                        {% endif %}
                         {% if appointment.status != 'cancelled' %}
                         <a href="{% url 'appointments:procedure-create' appointment.id %}" class="btn-primary max-sm:flex-1">
                             <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">

@@ -443,6 +443,50 @@ def issuer_of(invoice):
 
 
 __all__ = [
-    'FiscalIssuer', 'InvoiceItem', 'InvoiceRecord', 'InvoiceSeries', 'Product', 'Refund',
+    'FiscalIssuer', 'InvoiceItem', 'InvoiceShareLink', 'InvoiceRecord', 'InvoiceSeries', 'Product', 'Refund',
     'RefundSequence', 'SeriesCounter', 'issuer_of', 'next_refund_number',
 ]
+
+
+class InvoiceShareLink(TimeStampedModel):
+    """Enlace personal para que el paciente descargue su factura sin entrar en el panel.
+
+    Mismas reglas que el enlace de la ficha (`clinical/intake.py`): el token **no se
+    guarda** (solo su SHA-256, el claro se enseña una vez), caduca, se puede anular, y
+    la página pública no enseña nada clínico. La factura sí lleva qué servicios se
+    hicieron: por eso caduca y cada descarga deja `AccessLog`.
+    """
+
+    class Channel(models.TextChoices):
+        WHATSAPP = 'whatsapp', 'WhatsApp'
+        COPIED = 'copied', 'Copiado'
+
+    clinic = models.ForeignKey('core.Clinic', on_delete=models.CASCADE, related_name='+')
+    invoice = models.ForeignKey('billing.PatientInvoice', on_delete=models.CASCADE, related_name='share_links')
+    token_hash = models.CharField(max_length=64, unique=True)
+    created_by = models.ForeignKey(
+        'core.User', on_delete=models.DO_NOTHING, db_constraint=False, null=True, blank=True, related_name='+',
+    )
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    channel = models.CharField(max_length=10, choices=Channel.choices, default=Channel.COPIED)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    downloads = models.PositiveIntegerField(default=0)
+    last_downloaded_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'enlace de factura'
+        verbose_name_plural = 'enlaces de factura'
+
+    def __str__(self):
+        return f'Enlace de {self.invoice}'
+
+    def is_usable(self, now=None) -> bool:
+        now = now or timezone.now()
+        return self.revoked_at is None and self.expires_at > now
+
+    def revoke(self):
+        if self.revoked_at is None:
+            self.revoked_at = timezone.now()
+            self.save(update_fields=['revoked_at', 'updated_at'])

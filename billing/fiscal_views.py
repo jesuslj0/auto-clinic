@@ -246,3 +246,66 @@ class PaymentRefundView(ClinicAdminRequiredMixin, InvoiceActionMixin):
         )
         messages.success(request, f'Devolución {refund.refund_number} registrada: {refund.amount} €.')
         return self.back(request)
+
+
+# ---------------------------------------------------------------------------
+# Libro registro de facturas emitidas
+# ---------------------------------------------------------------------------
+
+class IssuedLedgerView(ClinicMixin, View):
+    """Facturas emitidas del periodo, por tipo de IVA, con descarga en CSV."""
+
+    def get_period(self, request):
+        from django.http import Http404
+        from django.utils import timezone
+
+        from purchases.ledger import Period
+
+        today = timezone.localdate()
+        year = request.GET.get('year') or str(today.year)
+        part = request.GET.get('part')
+        if part is None:
+            part = f'T{(today.month - 1) // 3 + 1}'
+        try:
+            return Period.parse(year, part), int(year), part
+        except (ValueError, TypeError):
+            raise Http404('Periodo no válido.') from None
+
+    def get(self, request):
+        from django.utils import timezone
+
+        from billing import ledger
+        from patients.templatetags.patient_extras import euros
+        from purchases.views import LEDGER_PARTS
+
+        period, year, part = self.get_period(request)
+        invoices = list(ledger.invoices_for(self.clinic, period))
+        rows = ledger.rows_for(invoices)
+        summary = ledger.summarize(invoices, rows)
+        this_year = timezone.localdate().year
+        return render(request, 'billing/ledger.html', {
+            'section': 'ledgers', 'period': period, 'year': year, 'part': part,
+            'years': list(range(this_year, this_year - 6, -1)), 'parts': LEDGER_PARTS,
+            'rows': rows, 'summary': summary, 'type_labels': ledger.TYPE_LABELS,
+            'totals': [
+                ('Facturas', summary.count),
+                ('Base imponible', euros(summary.base)),
+                ('IVA repercutido', euros(summary.vat)),
+                ('Total', euros(summary.total)),
+                ('Anuladas', summary.voided),
+            ],
+        })
+
+
+class IssuedLedgerCsvView(IssuedLedgerView):
+    def get(self, request):
+        from django.http import HttpResponse
+
+        from billing import ledger
+
+        period, _, _ = self.get_period(request)
+        rows = ledger.rows_for(ledger.invoices_for(self.clinic, period))
+        response = HttpResponse(ledger.to_csv(rows), content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = f'attachment; filename="facturas-emitidas-{period.label}.csv"'
+        response['Cache-Control'] = 'private, no-store'
+        return response

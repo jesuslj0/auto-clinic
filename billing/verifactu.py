@@ -112,3 +112,39 @@ def verify_chain(issuer) -> list[str]:
             problems.append(f'La huella del registro {record.sequence} no corresponde a su contenido.')
         previous = record.hash
     return problems
+
+
+# ---------------------------------------------------------------------------
+# QR de la factura (apagado: `VERIFACTU_QR_ENABLED`)
+# ---------------------------------------------------------------------------
+
+#: Servicio de cotejo de la AEAT. Con envío (Verifactu) es `ValidarQR`; sin envío,
+#: `ValidarQRNoVerifactu`. Comprobar la URL vigente antes de encender el QR.
+QR_BASE_URL = 'https://www2.agenciatributaria.gob.es/wlpl/TIKE-CONT/ValidarQRNoVerifactu'
+
+
+def qr_url(invoice) -> str:
+    from urllib.parse import urlencode
+
+    from django.conf import settings
+
+    from billing.managers import clinic_zone
+
+    base = getattr(settings, 'VERIFACTU_QR_BASE_URL', QR_BASE_URL)
+    issued = invoice.issued_at.astimezone(clinic_zone(invoice.clinic))
+    params = {
+        'nif': (invoice.issuer_snapshot or {}).get('tax_id') or invoice.clinic.nif or '',
+        'numserie': invoice.number,
+        'fecha': issued.strftime('%d-%m-%Y'),
+        'importe': f'{invoice.total:.2f}',
+    }
+    return f'{base}?{urlencode(params)}'
+
+
+def qr_data_uri(invoice) -> str | None:
+    """El QR como `data:` SVG (segno, sin red). None en un borrador."""
+    if invoice.is_draft or not invoice.number:
+        return None
+    import segno
+
+    return segno.make(qr_url(invoice), error='m').svg_data_uri(scale=3, border=1)

@@ -840,6 +840,18 @@ class DashboardAppointmentManageView(LoginRequiredMixin, TemplateView):
             .count()
         )
 
+    def count_unbilled(self, appointment):
+        """Cuántos de esos procedimientos no están en ninguna factura viva. Solo el número."""
+        from clinical.models import PerformedProcedure
+
+        if not appointment.patient_id:
+            return 0
+        return (
+            PerformedProcedure.objects
+            .filter(visit__appointment=appointment, visit__deleted_at__isnull=True, invoice__isnull=True)
+            .count()
+        )
+
     def has_visit(self, appointment):
         """¿Esta cita ya tiene visita clínica abierta? Un booleano, nada de su contenido.
 
@@ -857,6 +869,7 @@ class DashboardAppointmentManageView(LoginRequiredMixin, TemplateView):
         appointment = self._get_scoped_appointment()
         context['appointment'] = appointment
         context['procedure_count'] = self.count_procedures(appointment)
+        context['unbilled_count'] = self.count_unbilled(appointment)
         context['has_visit'] = self.has_visit(appointment)
         context['section'] = 'dashboard'
         if appointment.booked_for_other and not appointment.patient_id:

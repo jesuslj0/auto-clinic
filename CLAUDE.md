@@ -377,7 +377,8 @@ Panel map (namespace in brackets):
 | `/chats/` (`agent`) | `agente/`, `lista/`, `adjuntos/<uuid>/`, `<uuid>/` (`mensajes/`, `enviar/`, `escribiendo/`, `modo/`) |
 | `/agente/` (`agent_settings`, admins only) | test chat at the root («Chat»), `probar/enviar/`, `personalidad/`, `plantillas/` (+ `nueva/`, `sincronizar/`, `<pk>/` with `enviar/`, `duplicar/`, `eliminar/`), `configuracion/` (Meta credentials + webhook, two forms told apart by a hidden `form` field) — views in `agent/settings_views.py` and `agent/template_views.py` |
 | `/notificaciones/` (`notifications`) | `` (listado), `contador/`, `recientes/`, `leer-todas/`, `preferencias/`, `push/suscribir/`, `push/baja/`, `<id>/abrir|leer|descartar/`; además `/sw.js` y `/manifest.webmanifest` en la raíz |
-| `/facturacion/` (`billing`) | `nueva/`, `pendientes/`, `<pk>/` (`emitir/`, `anular/`, `rectificar/`, `cobrar/`, `cobros/<id>/devolver/`, `procedimientos/`, `lineas/` (+ `<id>/quitar/`), `emisor/`, `eliminar/`), `datos-fiscales/` (+ `nuevo/`, `<id>/`, `<id>/por-defecto/`; admins), `productos/` (+ `nuevo/`, `<id>/`, `<id>/eliminar/`) |
+| `/facturacion/` (`billing`) | `nueva/`, `pendientes/`, `<pk>/` (`emitir/`, `anular/`, `rectificar/`, `cobrar/`, `cobros/<id>/devolver/`, `procedimientos/`, `lineas/` (+ `<id>/quitar/`), `emisor/`, `eliminar/`), `datos-fiscales/` (+ `nuevo/`, `<id>/`, `<id>/por-defecto/`; admins), `productos/` (+ `nuevo/`, `<id>/`, `<id>/eliminar/`), `<pk>/pdf/`, `<pk>/enviar/`, `<pk>/enlaces/<id>/anular/`, `desde-visita/<id>/`, `desde-cita/<uuid>/`, `libro/` (+ `csv/`) |
+| `/factura/` (`invoice_public`, **public, no session**) | `<token>/` (página con el botón de descarga), `<token>/pdf/` — `billing/public_views.py` |
 | `/compras/` (`purchases`) | `` (bandeja: por revisar / confirmados / todos; `?uninvoiced=1` albaranes sin factura), `subir/`, `<id>/` (revisión), `<id>/archivo/`, `<id>/releer/`, `<id>/reabrir/`, `<id>/eliminar/`, `pedidos/` (+ `nuevo/`, `<id>/`, `<id>/editar/`, `<id>/imprimir/`, `<id>/enviado|recibido|reabrir|cancelar|eliminar/`), `libro/` (+ `csv/`; `?year=&part=T1…T4|1…12|`), `proveedores/` (+ `nuevo/`, `<id>/editar/`, `<id>/eliminar/`) |
 | `/exportaciones/` (`exports`, admins only) | `` (historial), `paciente/<id>/crear/` (POST), `clinica/crear/` (contraseña + 2FA), `<uuid>/descargar/` |
 | `/clinico/` (`clinical`) | `procedimientos/` (listado global) + `nuevo/`, `<id>/` (detalle), `visitas/` (listado global) + `nueva/` (elegir paciente) + `<id>/` (detalle), `adjuntos/<uuid>/`, `consentimientos/<uuid>/firma/` |
@@ -417,7 +418,27 @@ aún). Reglas:
   inserción: `save()`/`delete()` y trigger de PostgreSQL (`0007`). `verify_chain()` la comprueba (se ve en Datos
   fiscales). **No se envía a la AEAT**: antes de activarlo hay que contrastar la huella con los ejemplos oficiales,
   añadir el QR, el registro de eventos y la declaración responsable del fabricante.
-- **Pendiente:** PDF con QR y envío al paciente (B), libro de facturas emitidas, envío a la AEAT.
+- **Facturar en un clic (B):** «Facturar (n)» en la visita (`clinical:visit-detail`) y en la cita
+  (`dashboard/appointment_manage.html`) crea un borrador con los procedimientos aún sin facturar de esa visita / de
+  las visitas de esa cita (`billing/delivery_views.py`).
+- **PDF (`billing/pdf.py`, WeasyPrint):** sale de lo congelado (`lines`, desglose, copias de emisor y destinatario;
+  las facturas anteriores a la base fiscal usan los datos de la clínica). Borrador = marca «BORRADOR — sin
+  validez». Plantilla autocontenida y `URLFetcher` solo `data:`, como `exports/pdf.py`. Cada PDF deja `AccessLog`
+  (`print`). **QR de Verifactu apagado** (`VERIFACTU_QR_ENABLED=False`): `verifactu.qr_url()` usa
+  `ValidarQRNoVerifactu`; encenderlo solo cuando se envíen los registros y tras comprobar la URL vigente.
+- **Enlace del paciente (`billing/share.py`, `InvoiceShareLink`, `/factura/<token>/`):** las reglas del enlace de la
+  ficha. Token solo como SHA-256 (el claro se enseña una vez), caduca (`INVOICE_LINK_TTL_DAYS`, 14), anulable,
+  crear otro anula los vivos de esa factura; solo facturas emitidas (una anulada deja de abrir). La página pública
+  reutiliza `intake/base.html` y la CSP de `clinical/public_views.py`: nada de terceros, enseña clínica, número,
+  fecha e importe; los servicios solo en el PDF, cuya descarga deja `AccessLog` y cuenta `downloads`. Todo enlace
+  muerto da la misma página; tokens desconocidos limitados por IP. Con la ventana de WhatsApp abierta se envía desde
+  el hilo (`send_staff_message`); el texto lleva nombre de pila, clínica y número, **nunca servicios ni importe**
+  (pasa por Meta). Si no, se copia.
+- **Libro de facturas emitidas (`billing/ledger.py`):** emitidas y rectificativas por fecha de expedición, una fila
+  por tipo de IVA, anuladas a cero (sin huecos en la numeración); CSV como el de recibidas. «Libros registro» en el
+  menú (`section='ledgers'`) con pestañas Emitidas / Recibidas.
+- **Pendiente:** envío a la AEAT (Verifactu real), plantilla de WhatsApp para enviar la factura fuera de la ventana
+  de 24 h, email (no hay SMTP en prod).
 
 ### Exportación de datos (`exports`)
 
@@ -472,8 +493,8 @@ vez), Claude los lee y quedan **por revisar** con el archivo al lado. Reglas:
   debe figurar como encargado del tratamiento de la clínica.
 - **Acceso:** cualquier usuario con clínica (staff y admins); otra clínica es 404; sin API REST, el agente no llega.
   En la barra lateral, «Facturación» es un grupo desplegable (como «Configuración») con Facturas, Productos, Datos
-  fiscales (admins), Compras, Pedidos, Proveedores y Libro de compras; cada uno tiene su `section` (`billing`, `purchases`, `purchase_orders`,
-  `suppliers`, `purchase_ledger`; y `products`, `fiscal`).
+  fiscales (admins), Compras, Pedidos, Proveedores y Libros registro; cada uno tiene su `section` (`billing`, `purchases`, `purchase_orders`,
+  `suppliers`, `ledgers`; y `products`, `fiscal`).
 - **Sin `ANTHROPIC_API_KEY`** todo funciona salvo la lectura: el documento queda `failed` y se rellena a mano.
 - **Coste:** `ExtractionRun.cost_usd` (estimado con `purchases/extraction/pricing.py`) por clínica, en el admin. Haiku
   cobra más por encima de 100K tokens de entrada: por eso `EXTRACTION_MAX_PAGES` (20).
@@ -968,6 +989,8 @@ EXTRACTION_FALLBACK_MODEL=claude-sonnet-5-5
 EXTRACTION_FALLBACK_CONFIDENCE=0.80
 EXTRACTION_MAX_PAGES=20
 PURCHASE_UPLOAD_MAX_MB=15
+INVOICE_LINK_TTL_DAYS=14       # días que vive el enlace de factura para el paciente
+VERIFACTU_QR_ENABLED=False     # QR de cotejo en el PDF; encender solo con envío real a la AEAT
 ```
 
 Clinical photo storage (Cloudflare R2, private bucket — the `clinical_media`

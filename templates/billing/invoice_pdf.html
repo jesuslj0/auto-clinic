@@ -1,0 +1,110 @@
+{% load patient_extras %}<!DOCTYPE html>
+{% comment %}
+La factura en PDF (`billing/pdf.py`). Autocontenida: sin fuentes web ni imágenes
+remotas (el render no sale a la red). Todo sale de lo congelado al emitir.
+{% endcomment %}
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>{% if invoice.number %}Factura {{ invoice.number }}{% else %}Borrador de factura{% endif %}</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 20mm; @bottom-center { content: counter(page) " / " counter(pages); font-size: 8pt; color: #6b7280; } }
+  * { box-sizing: border-box; }
+  body { font-family: "DejaVu Sans", "Liberation Sans", Arial, sans-serif; font-size: 9.5pt; color: #111827; margin: 0; }
+  .draft { position: fixed; top: 40%; left: 0; right: 0; text-align: center; font-size: 46pt; font-weight: bold; color: rgba(220, 38, 38, .14); transform: rotate(-25deg); }
+  header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 10px; }
+  h1 { font-size: 17pt; margin: 0 0 4px; }
+  .muted { color: #4b5563; }
+  .small { font-size: 8pt; }
+  .issuer { text-align: right; }
+  .parties { display: flex; gap: 18px; margin: 16px 0; }
+  .party { flex: 1; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px 10px; }
+  .label { font-size: 7.5pt; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; margin-bottom: 3px; }
+  .rect { border: 1px solid #f59e0b; background: #fffbeb; border-radius: 6px; padding: 8px 10px; margin-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 7.5pt; text-transform: uppercase; color: #6b7280; border-bottom: 1px solid #d1d5db; padding: 5px 4px; }
+  td { border-bottom: 1px solid #f3f4f6; padding: 6px 4px; vertical-align: top; }
+  .num { text-align: right; white-space: nowrap; }
+  .totals { margin-top: 10px; margin-left: auto; width: 55%; }
+  .totals td { border: none; padding: 3px 4px; }
+  .grand td { border-top: 2px solid #111827; font-weight: bold; font-size: 11pt; padding-top: 6px; }
+  .legend { margin-top: 14px; font-size: 8pt; color: #374151; }
+  footer { margin-top: 18px; font-size: 7.5pt; color: #6b7280; white-space: pre-line; }
+  .qr { margin-top: 12px; }
+  .qr img { width: 30mm; height: 30mm; }
+</style>
+</head>
+<body>
+{% if is_draft %}<div class="draft">BORRADOR — sin validez</div>{% endif %}
+
+<header>
+  <div>
+    <h1>{% if invoice.is_rectifying %}Factura rectificativa{% elif invoice.invoice_type == 'F2' %}Factura simplificada{% else %}Factura{% endif %}</h1>
+    <div><strong>Nº {{ invoice.number|default:"—" }}</strong></div>
+    <div class="muted">Fecha de expedición: {% if issued %}{{ issued|date:"d/m/Y" }}{% else %}—{% endif %}</div>
+    {% if invoice.operation_date %}<div class="muted">Fecha de la operación: {{ invoice.operation_date|date:"d/m/Y" }}</div>{% endif %}
+  </div>
+  <div class="issuer">
+    <strong>{{ issuer.legal_name }}</strong><br>
+    NIF {{ issuer.tax_id }}<br>
+    {% if issuer.address %}{{ issuer.address }}<br>{% endif %}
+    {% if issuer.postal_code or issuer.city %}{{ issuer.postal_code }} {{ issuer.city }}{% if issuer.province %} ({{ issuer.province }}){% endif %}{% endif %}
+  </div>
+</header>
+
+<div class="parties">
+  <div class="party">
+    <div class="label">Emisor</div>
+    <strong>{{ issuer.legal_name }}</strong><br>NIF {{ issuer.tax_id }}
+  </div>
+  <div class="party">
+    <div class="label">Destinatario</div>
+    <strong>{{ recipient.name|default:"—" }}</strong>
+    {% if recipient.tax_id %}<br>NIF/NIE {{ recipient.tax_id }}{% endif %}
+    {% if recipient.address %}<br>{{ recipient.address }}{% endif %}
+    {% if recipient.postal_code or recipient.city %}<br>{{ recipient.postal_code }} {{ recipient.city }}{% endif %}
+  </div>
+</div>
+
+{% if invoice.rectifies %}
+<div class="rect">
+  <div class="label">Factura rectificativa (por diferencias)</div>
+  Rectifica la factura <strong>{{ invoice.rectifies.number }}</strong>{% if invoice.rectifies.issued_at %} de {{ invoice.rectifies.issued_at|date:"d/m/Y" }}{% endif %}.
+  Motivo: {{ invoice.rectification_reason }}
+</div>
+{% endif %}
+
+<table>
+  <thead><tr><th>Fecha</th><th>Concepto</th><th class="num">Cant.</th>{% if breakdown %}<th class="num">IVA</th>{% endif %}<th class="num">Importe</th></tr></thead>
+  <tbody>
+  {% for line in lines %}
+    <tr>
+      <td class="num">{{ line.date }}</td>
+      <td>{{ line.description }}</td>
+      <td class="num">{{ line.quantity }}</td>
+      {% if breakdown %}<td class="num">{{ line.vat }}</td>{% endif %}
+      <td class="num">{{ line.amount|euros }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<table class="totals">
+  {% for row in breakdown %}
+  <tr>
+    <td>{% if row.exemption %}Base exenta{% else %}Base imponible al {{ row.rate }} %{% endif %}</td>
+    <td class="num">{{ row.base|euros }}</td>
+  </tr>
+  {% if not row.exemption %}<tr><td>Cuota IVA {{ row.rate }} %</td><td class="num">{{ row.vat|euros }}</td></tr>{% endif %}
+  {% endfor %}
+  <tr class="grand"><td>Total{% if breakdown %} (IVA incluido){% endif %}</td><td class="num">{{ total|euros }}</td></tr>
+</table>
+
+{% if legends %}<div class="legend">{% for legend in legends %}{{ legend }}.<br>{% endfor %}</div>{% endif %}
+
+{% if qr_svg %}<div class="qr"><img src="{{ qr_svg }}" alt="QR de cotejo de la factura"><div class="small muted">Factura verificable en la sede electrónica de la AEAT</div></div>{% endif %}
+
+<footer>{% if issuer.invoice_note %}{{ issuer.invoice_note }}
+{% endif %}Documento generado el {{ generated_at|date:"d/m/Y H:i" }}.</footer>
+</body>
+</html>

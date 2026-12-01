@@ -14,6 +14,7 @@ class BillingConfig(AppConfig):
             InvoiceItem,
             InvoiceRecord,
             InvoiceSeries,
+            InvoiceShareLink,
             PatientInvoice,
             Payment,
             Product,
@@ -62,4 +63,10 @@ class BillingConfig(AppConfig):
         )
         registry.register(
             InvoiceRecord, patient_resolver=lambda record: record.invoice.patient,
+        )
+        # El enlace de la factura para el paciente: quién lo creó, si se envió y cuándo se
+        # anuló. El hash del token, aunque no sirva para abrirlo, no se copia al log.
+        registry.register(
+            InvoiceShareLink, sensitive=['token_hash'], exclude=['downloads', 'last_downloaded_at'],
+            patient_resolver=lambda link: link.invoice.patient,
         )

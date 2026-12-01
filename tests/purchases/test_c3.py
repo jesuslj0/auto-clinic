@@ -249,4 +249,4 @@ class TestLedger:
 
     def test_sidebar_has_the_ledger(self, web):
         html = web.get(reverse('purchases:ledger')).content.decode()
-        assert 'title="Libro de compras" class="sidebar-link group flex items-center gap-3 rounded-xl border px-4 py-2.5 transition border-brand-line bg-brand-soft"' in html
+        assert 'title="Libros registro" class="sidebar-link group flex items-center gap-3 rounded-xl border px-4 py-2.5 transition border-brand-line bg-brand-soft"' in html

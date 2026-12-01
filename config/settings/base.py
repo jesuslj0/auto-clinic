@@ -425,6 +425,12 @@ EXTRACTION_MAX_IMAGE_MB = config('EXTRACTION_MAX_IMAGE_MB', default=5, cast=int)
 PURCHASE_UPLOAD_MAX_MB = config('PURCHASE_UPLOAD_MAX_MB', default=15, cast=int)
 PURCHASE_UPLOAD_MAX_FILES = 10
 
+# Facturas a pacientes: el enlace personal para descargarlas (`billing/share.py`) y el
+# QR de Verifactu en el PDF (`billing/verifactu.py`). El QR está apagado hasta que se
+# envíen los registros a la AEAT: un QR que no se puede validar confunde.
+INVOICE_LINK_TTL_DAYS = config('INVOICE_LINK_TTL_DAYS', default=14, cast=int)
+VERIFACTU_QR_ENABLED = config('VERIFACTU_QR_ENABLED', default=False, cast=bool)
+
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,

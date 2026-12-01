@@ -7,7 +7,7 @@ import pytest
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
-from billing.models import FiscalIssuer, InvoiceItem, InvoiceSeries, PatientInvoice, Payment, Product
+from billing.models import FiscalIssuer, InvoiceItem, InvoiceSeries, PatientInvoice, Product
 
 pytestmark = pytest.mark.django_db
 
@@ -221,9 +221,6 @@ class TestSidebar:
         html = client.get(reverse('billing:product-list')).content.decode()
         assert 'title="Datos fiscales"' not in html and 'title="Productos"' in html
 
-
-def test_payment_model_import():
-    assert Payment.Method.CASH == 'cash'
 
 
 class TestRoundTripOfRenderedValues:

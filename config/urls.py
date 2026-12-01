@@ -78,6 +78,8 @@ urlpatterns = [
     path('chats/', include('agent.urls')),
     path('agente/', include('agent.settings_urls')),
     path('facturacion/', include('billing.urls')),
+    # Enlace personal de la factura para el paciente: público, sin sesión.
+    path('factura/', include('billing.public_urls')),
     # Compras: documentos de proveedores con lectura automática (Claude). Ver `purchases/`.
     path('compras/', include('purchases.urls')),
     path('notificaciones/', include('notifications.urls')),

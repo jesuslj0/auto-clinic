@@ -7,7 +7,7 @@ plantilla que devuelve la vista.
 """
 from django.urls import path
 
-from billing import fiscal_views
+from billing import delivery_views, fiscal_views
 
 from billing.views import (
     InvoiceDeleteView,
@@ -74,6 +74,17 @@ urlpatterns = [
         '<int:pk>/cobros/<int:payment_id>/devolver/',
         fiscal_views.PaymentRefundView.as_view(), name='payment-refund',
     ),
+    # Parte B: PDF, enlace del paciente y facturar desde la visita o la cita.
+    path('<int:pk>/pdf/', delivery_views.InvoicePdfView.as_view(), name='invoice-pdf'),
+    path('<int:pk>/enviar/', delivery_views.InvoiceShareView.as_view(), name='invoice-share'),
+    path(
+        '<int:pk>/enlaces/<int:link_id>/anular/',
+        delivery_views.InvoiceShareRevokeView.as_view(), name='invoice-share-revoke',
+    ),
+    path('desde-visita/<int:pk>/', delivery_views.InvoiceFromVisitView.as_view(), name='invoice-from-visit'),
+    path('desde-cita/<uuid:pk>/', delivery_views.InvoiceFromAppointmentView.as_view(), name='invoice-from-appointment'),
+    path('libro/', fiscal_views.IssuedLedgerView.as_view(), name='ledger'),
+    path('libro/csv/', fiscal_views.IssuedLedgerCsvView.as_view(), name='ledger-csv'),
     path('datos-fiscales/', fiscal_views.FiscalSettingsView.as_view(), name='fiscal-settings'),
     path('datos-fiscales/nuevo/', fiscal_views.FiscalIssuerFormView.as_view(), name='fiscal-issuer-create'),
     path('datos-fiscales/<int:pk>/', fiscal_views.FiscalIssuerFormView.as_view(), name='fiscal-issuer-update'),

@@ -7,7 +7,7 @@ gasto (factura, abono, ticket), por fecha de expedición.
 {% endcomment %}
 
 {% block title %}Libro de facturas recibidas · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
-{% block page_heading %}Compras{% endblock %}
+{% block page_heading %}Libros registro{% endblock %}
 {% block page_subheading %}<p class="hidden truncate text-sm text-content-subtle sm:block">Libro registro de facturas recibidas</p>{% endblock %}
 
 {% block page_actions %}
@@ -20,6 +20,7 @@ gasto (factura, abono, ticket), por fecha de expedición.
 {% block content %}
 <div class="space-y-5">
     {% include 'purchases/_tabs.html' with current='ledger' %}
+    {% include 'billing/_ledger_tabs.html' with current='received' %}
 
     <form method="get" class="flex flex-wrap items-end gap-3">
         <div>

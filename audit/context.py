@@ -33,8 +33,8 @@ ORIGIN_API = 'api'
 ORIGIN_ADMIN = 'admin'
 ORIGIN_COMMAND = 'command'
 ORIGIN_N8N = 'n8n'
-# Página pública sin sesión (enlace de ficha del paciente, `/ficha/…`): el actor no
-# es un usuario sino el propio enlace, y así se anota en `user_repr`.
+# Página pública sin sesión (enlace de ficha del paciente, `/ficha/…`, o de su
+# factura, `/factura/…`): el actor no es un usuario sino el propio enlace.
 ORIGIN_PUBLIC = 'public'
 
 
@@ -166,7 +166,7 @@ def _guess_origin(request) -> str:
     if auth.split()[:1] == ['Api-Key']:
         return ORIGIN_N8N
     path = request.path or ''
-    if path.startswith('/ficha/'):
+    if path.startswith('/ficha/') or path.startswith('/factura/'):
         return ORIGIN_PUBLIC
     if path.startswith('/admin/'):
         return ORIGIN_ADMIN

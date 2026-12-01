@@ -307,6 +307,7 @@ el de «Registrar cobro» vive dentro del panel de la derecha—.
             {% if can_manage_billing %}Al emitirla tomará número de la serie y quedará cerrada.{% else %}Solo un administrador puede emitirla: al hacerlo toma número de la serie y queda cerrada.{% endif %}
         </p>
         <div class="flex flex-wrap gap-3">
+            <a href="{% url 'billing:invoice-pdf' invoice.pk %}" target="_blank" rel="noopener" class="btn-secondary">Vista previa (PDF)</a>
             <button type="button" @click="modal = 'delete'" class="btn-secondary">Eliminar borrador</button>
             {% if can_manage_billing %}
             <button type="button" @click="modal = 'issue'" class="btn-primary" {% if not can_issue %}disabled{% endif %}>Emitir factura</button>
@@ -366,6 +367,40 @@ el de «Registrar cobro» vive dentro del panel de la derecha—.
     <p class="-mt-3 px-2 text-xs text-content-subtle">{{ legend }}.</p>
     {% endif %}{% endwith %}{% endif %}{% endfor %}
     {% if invoice.issuer_snapshot.invoice_note %}<p class="-mt-3 whitespace-pre-line px-2 text-xs text-content-faint">{{ invoice.issuer_snapshot.invoice_note }}</p>{% endif %}
+
+    {# --- Entregar al paciente: PDF y enlace --- #}
+    <section class="rounded-3xl bg-surface px-5 py-4 shadow-soft ring-1 ring-line sm:px-6">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p class="text-sm text-content-subtle">{% if invoice.is_issued %}Descárgala o envíale al paciente un enlace personal para descargarla.{% else %}Esta factura está anulada: se puede descargar, pero ya no se envía.{% endif %}</p>
+            <div class="flex flex-shrink-0 flex-wrap gap-2">
+                <a href="{% url 'billing:invoice-pdf' invoice.pk %}" target="_blank" rel="noopener" class="btn-secondary">Ver PDF</a>
+                {% if invoice.is_issued %}
+                <form method="post" action="{% url 'billing:invoice-share' invoice.pk %}">{% csrf_token %}
+                    <input type="hidden" name="send" value="{% if chat_open %}whatsapp{% else %}copy{% endif %}">
+                    <button type="submit" class="btn-primary">{% if chat_open %}Enviar por WhatsApp{% else %}Crear enlace para el paciente{% endif %}</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        {% if share_links %}
+        <ul class="mt-3 divide-y divide-line border-t border-line text-xs">
+            {% for share_link in share_links %}
+            <li class="flex items-center justify-between gap-3 py-2">
+                <span class="text-content-subtle">
+                    Enlace del {{ share_link.created_at|date:"j M" }}{% if share_link.sent_at %} · enviado por {{ share_link.get_channel_display }}{% endif %}
+                    · {% if share_link.revoked_at %}anulado{% elif share_link.is_usable %}caduca el {{ share_link.expires_at|date:"j M" }}{% else %}caducado{% endif %}
+                    {% if share_link.downloads %} · descargado {{ share_link.downloads }} vez{{ share_link.downloads|pluralize:"es" }}{% endif %}
+                </span>
+                {% if share_link.is_usable %}
+                <form method="post" action="{% url 'billing:invoice-share-revoke' invoice.pk share_link.pk %}">{% csrf_token %}
+                    <button type="submit" class="font-semibold text-danger hover:underline">Anular</button>
+                </form>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+    </section>
 
     {% if invoice.is_issued and not invoice.is_rectifying and not rectification %}
     <section class="flex flex-col gap-3 rounded-3xl bg-surface px-5 py-4 shadow-soft ring-1 ring-line sm:flex-row sm:items-center sm:justify-between sm:px-6">
