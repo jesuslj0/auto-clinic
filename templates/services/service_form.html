@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load patient_extras %}
+{% load patient_extras  l10n %}
 
 {% block title %}{% if object %}Editar servicio{% else %}Nuevo servicio{% endif %} · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
 {% block page_heading %}{% if object %}Editar servicio{% else %}Nuevo servicio{% endif %}{% endblock %}
@@ -240,7 +240,7 @@
                                 type="number"
                                 name="{{ form.price.html_name }}"
                                 id="{{ form.price.id_for_label }}"
-                                value="{{ form.price.value|default:'' }}"
+                                value="{{ form.price.value|default:''|unlocalize }}"
                                 min="0"
                                 step="0.01"
                                 placeholder="0.00"
@@ -262,7 +262,7 @@
                                 type="number"
                                 name="{{ form.price_max.html_name }}"
                                 id="{{ form.price_max.id_for_label }}"
-                                value="{{ form.price_max.value|default_if_none:'' }}"
+                                value="{{ form.price_max.value|default_if_none:''|unlocalize }}"
                                 min="0"
                                 step="0.01"
                                 placeholder="0.00"
@@ -278,6 +278,28 @@
                 <p class="mt-3 text-xs text-content-subtle" x-show="tipo === 'variable'" x-cloak>
                     Sin máximo, el servicio se muestra como «desde».
                 </p>
+            </div>
+
+            {# IVA al facturarlo. El precio es final (IVA incluido). #}
+            <div x-data="{ exento: '{{ form.vat_exemption.value|default_if_none:'E1' }}' !== '' }">
+                <p class="mb-1.5 block text-sm font-medium text-content-muted">IVA al facturarlo</p>
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <label for="{{ form.vat_exemption.id_for_label }}" class="mb-1.5 block text-xs font-medium text-content-subtle">Régimen</label>
+                        <select name="{{ form.vat_exemption.html_name }}" id="{{ form.vat_exemption.id_for_label }}" @change="exento = $event.target.value !== ''; if (exento) $refs.rate.value = '0'"
+                                class="block w-full rounded-xl border {% if form.vat_exemption.errors %}border-danger{% else %}border-line-strong{% endif %} bg-surface px-4 py-2.5 text-sm text-content shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            {% for value, label in form.vat_exemption.field.choices %}<option value="{{ value }}" {% if form.vat_exemption.value|default_if_none:'E1' == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div x-show="!exento" x-cloak>
+                        <label for="{{ form.vat_rate.id_for_label }}" class="mb-1.5 block text-xs font-medium text-content-subtle">Tipo de IVA (%)</label>
+                        <input x-ref="rate" type="text" inputmode="decimal" name="{{ form.vat_rate.html_name }}" id="{{ form.vat_rate.id_for_label }}" value="{{ form.vat_rate.value|default_if_none:'0' }}"
+                               class="block w-full rounded-xl border {% if form.vat_rate.errors %}border-danger{% else %}border-line-strong{% endif %} bg-surface px-4 py-2.5 text-sm text-content shadow-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    </div>
+                </div>
+                {% if form.vat_exemption.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.vat_exemption.errors|join:", " }}</p>{% endif %}
+                {% if form.vat_rate.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.vat_rate.errors|join:", " }}</p>{% endif %}
+                <p class="mt-1.5 text-xs text-content-faint">La asistencia sanitaria de un podólogo está exenta (art. 20 LIVA). El precio de arriba es el final, con IVA incluido.</p>
             </div>
 
             <div class="flex items-center gap-3 rounded-xl border border-line bg-muted px-4 py-3">

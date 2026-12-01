@@ -1,6 +1,15 @@
 from django.contrib import admin
 
-from billing.models import PatientInvoice, Payment, Subscription
+from billing.models import (
+    FiscalIssuer,
+    InvoiceRecord,
+    InvoiceSeries,
+    PatientInvoice,
+    Payment,
+    Product,
+    Refund,
+    Subscription,
+)
 
 
 @admin.register(Subscription)
@@ -25,6 +34,9 @@ class PatientInvoiceAdmin(admin.ModelAdmin):
     readonly_fields = (
         'number', 'issued_at', 'total', 'lines', 'frozen_patient_name',
         'frozen_created_by_name', 'voided_at',
+        'issuer', 'series', 'invoice_type', 'issuer_snapshot', 'recipient_snapshot',
+        'base_total', 'vat_total', 'tax_breakdown', 'operation_date', 'rectifies',
+        'rectification_reason',
         'created_at', 'updated_at', 'deleted_at',
     )
     raw_id_fields = ('patient', 'created_by')
@@ -71,6 +83,58 @@ class PaymentAdmin(admin.ModelAdmin):
         if not change and obj.created_by_id is None:
             obj.created_by = getattr(request.user, 'professional_profile', None)
         super().save_model(request, obj, form, change)
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+
+@admin.register(FiscalIssuer)
+class FiscalIssuerAdmin(admin.ModelAdmin):
+    list_display = ('legal_name', 'tax_id', 'clinic', 'is_default', 'deleted_at')
+    list_filter = ('clinic',)
+    search_fields = ('legal_name', 'tax_id')
+
+
+@admin.register(InvoiceSeries)
+class InvoiceSeriesAdmin(admin.ModelAdmin):
+    list_display = ('prefix', 'kind', 'issuer', 'clinic')
+    list_filter = ('kind', 'clinic')
+
+
+@admin.register(Product)
+class ProductAdmin(admin.ModelAdmin):
+    list_display = ('name', 'price', 'vat_rate', 'vat_exemption', 'clinic', 'is_active')
+    list_filter = ('clinic', 'is_active')
+
+
+@admin.register(Refund)
+class RefundAdmin(admin.ModelAdmin):
+    """Solo lectura: una devolución nace congelada (`Payment.refund()`)."""
+
+    list_display = ('refund_number', 'frozen_receipt_number', 'amount', 'method', 'refunded_at', 'clinic')
+    readonly_fields = [f.name for f in Refund._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(InvoiceRecord)
+class InvoiceRecordAdmin(admin.ModelAdmin):
+    """La cadena se mira, no se toca (y un trigger de PostgreSQL lo impide igualmente)."""
+
+    list_display = ('issuer', 'sequence', 'record_type', 'invoice_number', 'total', 'hash')
+    list_filter = ('record_type', 'clinic')
+    readonly_fields = [f.name for f in InvoiceRecord._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
 
     def has_change_permission(self, request, obj=None):
         return False

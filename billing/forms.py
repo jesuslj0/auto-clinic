@@ -18,7 +18,7 @@ from decimal import Decimal
 from django import forms
 
 from billing.filters import pending_procedures_for
-from billing.models import Payment
+from billing.models import FiscalIssuer, Payment, Product
 from patients.models import Patient
 
 
@@ -224,3 +224,208 @@ class PaymentForm(forms.Form):
         help_text='Déjala vacía si el dinero entra ahora mismo.',
         error_messages={'invalid': 'No se entiende esa fecha.'},
     )
+
+
+# ---------------------------------------------------------------------------
+# Base fiscal: emisores, productos, líneas libres, rectificar y devolver
+# ---------------------------------------------------------------------------
+
+_INPUT = (
+    'block w-full rounded-xl border border-line-strong bg-surface px-4 py-2.5 text-sm text-content '
+    'placeholder-content-faint shadow-sm transition focus:border-transparent focus:outline-none '
+    'focus:ring-2 focus:ring-brand-500'
+)
+
+
+def _style(fields):
+    for field in fields.values():
+        if isinstance(field.widget, forms.CheckboxInput):
+            field.widget.attrs.setdefault('class', 'h-4 w-4 rounded border-line-strong text-brand-600 focus:ring-brand-500')
+        else:
+            field.widget.attrs.setdefault('class', _INPUT)
+
+
+class FiscalIssuerForm(forms.ModelForm):
+    """Datos de un emisor y los prefijos de sus dos series.
+
+    Un prefijo solo se cambia mientras su serie no ha numerado nada: cambiarlo
+    después partiría la numeración correlativa.
+    """
+
+    ordinary_prefix = forms.CharField(label='Prefijo de la serie ordinaria', max_length=6)
+    rectifying_prefix = forms.CharField(label='Prefijo de las rectificativas', max_length=6)
+
+    class Meta:
+        model = FiscalIssuer
+        fields = ['legal_name', 'tax_id', 'address', 'postal_code', 'city', 'province', 'professional', 'invoice_note']
+        widgets = {'invoice_note': forms.Textarea(attrs={'rows': 3})}
+
+    def __init__(self, *args, clinic, **kwargs):
+        from appointments.models import Professional
+        from billing.models import InvoiceSeries
+
+        super().__init__(*args, **kwargs)
+        self.clinic = clinic
+        self.fields['professional'].queryset = Professional.objects.filter(clinic=clinic)
+        self.fields['professional'].required = False
+        self.series = {}
+        if self.instance.pk:
+            for kind in (InvoiceSeries.Kind.ORDINARY, InvoiceSeries.Kind.RECTIFYING):
+                series = self.instance.series.filter(kind=kind).first()
+                self.series[kind] = series
+            for kind, name in ((InvoiceSeries.Kind.ORDINARY, 'ordinary_prefix'),
+                               (InvoiceSeries.Kind.RECTIFYING, 'rectifying_prefix')):
+                series = self.series.get(kind)
+                if series is not None:
+                    self.fields[name].initial = series.prefix
+                    if series.is_used:
+                        self.fields[name].disabled = True
+                        self.fields[name].help_text = 'Ya ha numerado facturas: no se cambia.'
+        else:
+            taken = set(InvoiceSeries.objects.filter(clinic=clinic).values_list('prefix', flat=True))
+            for name, base in (('ordinary_prefix', 'F'), ('rectifying_prefix', 'R')):
+                prefix, n = base, 2
+                while prefix in taken:
+                    prefix, n = f'{base}{n}', n + 1
+                self.fields[name].initial = prefix
+        _style(self.fields)
+
+    def clean_tax_id(self):
+        from purchases.tax_id import check_tax_id, clean_tax_id
+
+        value = clean_tax_id(self.cleaned_data.get('tax_id'))
+        if not value:
+            raise forms.ValidationError('El NIF es obligatorio en una factura.')
+        chk = check_tax_id(value)
+        if chk is not None and chk.valid is False:
+            raise forms.ValidationError('Este NIF no es válido: revisa el dígito de control.')
+        clash = FiscalIssuer.objects.filter(clinic=self.clinic, tax_id=value)
+        if self.instance.pk:
+            clash = clash.exclude(pk=self.instance.pk)
+        if clash.exists():
+            raise forms.ValidationError('Ya hay un emisor con este NIF.')
+        return value
+
+    def _clean_prefix(self, name, kind):
+        from billing.models import InvoiceSeries
+        from billing.models.fiscal import PREFIX_VALIDATOR
+
+        value = (self.cleaned_data.get(name) or '').strip().upper()
+        PREFIX_VALIDATOR(value)
+        clash = InvoiceSeries.objects.filter(clinic=self.clinic, prefix=value)
+        own = self.series.get(kind)
+        if own is not None:
+            clash = clash.exclude(pk=own.pk)
+        if clash.exists():
+            raise forms.ValidationError('Ese prefijo ya lo usa otra serie de la clínica.')
+        return value
+
+    def clean_ordinary_prefix(self):
+        from billing.models import InvoiceSeries
+
+        return self._clean_prefix('ordinary_prefix', InvoiceSeries.Kind.ORDINARY)
+
+    def clean_rectifying_prefix(self):
+        from billing.models import InvoiceSeries
+
+        return self._clean_prefix('rectifying_prefix', InvoiceSeries.Kind.RECTIFYING)
+
+    def clean(self):
+        data = super().clean()
+        if data.get('ordinary_prefix') and data.get('ordinary_prefix') == data.get('rectifying_prefix'):
+            self.add_error('rectifying_prefix', 'Las dos series necesitan prefijos distintos.')
+        return data
+
+
+class ProductForm(forms.ModelForm):
+    class Meta:
+        model = Product
+        fields = ['name', 'price', 'vat_rate', 'vat_exemption', 'is_active']
+
+    def __init__(self, *args, **kwargs):
+        from billing import taxes
+
+        super().__init__(*args, **kwargs)
+        self.fields['vat_rate'] = forms.TypedChoiceField(
+            label='IVA', choices=[(str(r), label) for r, label in taxes.VAT_RATE_CHOICES],
+            coerce=Decimal,
+        )
+        # «21.00» de la base de datos tiene que marcar la opción «21».
+        self.initial['vat_rate'] = (
+            str(Decimal(self.instance.vat_rate).normalize()) if self.instance.pk else '21'
+        )
+        if not self.instance.pk:
+            self.initial.setdefault('vat_exemption', '')
+        self.fields['price'].localize = True
+        self.fields['price'].widget = forms.TextInput(attrs={'inputmode': 'decimal'})
+        _style(self.fields)
+
+    def clean(self):
+        from billing import taxes
+
+        data = super().clean()
+        error = taxes.validate_tax(data.get('vat_rate'), data.get('vat_exemption'))
+        if error:
+            self.add_error('vat_exemption', error)
+        return data
+
+
+class InvoiceItemForm(forms.Form):
+    """Una línea de un borrador: un producto del catálogo o un concepto libre."""
+
+    product = forms.ModelChoiceField(queryset=None, required=False, label='Producto', empty_label='— Concepto libre —')
+    description = forms.CharField(label='Concepto', max_length=255, required=False)
+    quantity = forms.DecimalField(label='Cantidad', min_value=Decimal('0.01'), max_digits=8, decimal_places=2,
+                                  initial=1, localize=True)
+    unit_price = forms.DecimalField(label='Precio (IVA incl.)', min_value=0, max_digits=10, decimal_places=2,
+                                    required=False, localize=True)
+    vat_rate = forms.TypedChoiceField(label='IVA', coerce=Decimal, required=False)
+    vat_exemption = forms.ChoiceField(label='Exención', required=False)
+
+    def __init__(self, *args, clinic, **kwargs):
+        from billing import taxes
+
+        super().__init__(*args, **kwargs)
+        self.fields['product'].queryset = Product.objects.filter(clinic=clinic, is_active=True)
+        self.fields['vat_rate'].choices = [(str(r), label) for r, label in taxes.VAT_RATE_CHOICES]
+        self.fields['vat_exemption'].choices = taxes.Exemption.CHOICES
+        _style(self.fields)
+
+    def clean(self):
+        from billing import taxes
+
+        data = super().clean()
+        product = data.get('product')
+        if product is not None:
+            # Del catálogo: manda el producto, salvo un precio tecleado (un descuento).
+            data['description'] = data.get('description') or product.name
+            if data.get('unit_price') is None:
+                data['unit_price'] = product.price
+            data['vat_rate'], data['vat_exemption'] = product.vat_rate, product.vat_exemption
+            return data
+        if not data.get('description'):
+            self.add_error('description', 'Escribe el concepto o elige un producto.')
+        if data.get('unit_price') is None:
+            self.add_error('unit_price', 'Indica el precio.')
+        rate = data.get('vat_rate') if data.get('vat_rate') is not None else Decimal('0')
+        data['vat_rate'] = rate
+        error = taxes.validate_tax(rate, data.get('vat_exemption') or '')
+        if error:
+            self.add_error('vat_exemption', error)
+        return data
+
+
+class RectifyForm(forms.Form):
+    reason = forms.CharField(
+        label='Motivo de la rectificación', widget=forms.Textarea(attrs={'rows': 3}), max_length=500,
+        error_messages={'required': 'Indica por qué se rectifica la factura.'},
+    )
+
+
+class RefundForm(forms.Form):
+    amount = forms.DecimalField(
+        label='Importe a devolver', max_digits=10, decimal_places=2, min_value=Decimal('0.01'), localize=True,
+        error_messages={'required': 'Indica cuánto se devuelve.', 'invalid': 'El importe tiene que ser un número.'},
+    )
+    method = forms.ChoiceField(label='Cómo se devuelve', choices=Payment.Method.choices)
+    reason = forms.CharField(label='Motivo', max_length=500, required=False)

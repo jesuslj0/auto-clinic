@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% load patient_extras %}
+
+{% block title %}Productos · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
+{% block page_heading %}Productos{% endblock %}
+{% block page_subheading %}<p class="hidden truncate text-sm text-content-subtle sm:block">Lo que se vende y no es un procedimiento, con su IVA</p>{% endblock %}
+
+{% block page_actions %}
+{% if can_manage %}
+<a href="{% url 'billing:product-create' %}" class="btn-primary max-sm:px-3">
+    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+    <span class="hidden sm:inline">Nuevo producto</span>
+</a>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-4xl space-y-5">
+    <p class="text-sm text-content-subtle">Precio final, con IVA incluido. Los procedimientos (servicios) llevan su IVA en su ficha de servicio; por defecto, exentos por ser asistencia sanitaria.</p>
+    {% if products %}
+    <ul class="divide-y divide-line overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+        {% for product in products %}
+        <li class="flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
+            <div class="min-w-0">
+                <p class="truncate text-sm font-semibold {% if product.is_active %}text-content{% else %}text-content-faint line-through{% endif %}">{{ product.name }}</p>
+                <p class="mt-0.5 text-xs text-content-subtle">{% if product.vat_exemption %}{{ product.get_vat_exemption_display }}{% else %}IVA {{ product.vat_rate|floatformat:"-2" }} %{% endif %}</p>
+            </div>
+            <div class="flex flex-shrink-0 items-center gap-3">
+                <span class="text-sm font-semibold text-content">{{ product.price|euros }}</span>
+                {% if can_manage %}<a href="{% url 'billing:product-update' product.pk %}" class="btn-secondary px-3 py-2">Editar</a>{% endif %}
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <div class="rounded-3xl bg-surface px-6 py-12 text-center shadow-soft ring-1 ring-line">
+        <p class="text-sm font-semibold text-content">Todavía no hay productos</p>
+        <p class="mt-1 text-sm text-content-subtle">Plantillas, cremas, material… Dales de alta para añadirlos a una factura en un clic.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

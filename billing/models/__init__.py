@@ -9,9 +9,27 @@ from billing.models.clinical import (
     Payment,
     ReceiptSequence,
 )
+from billing.models.fiscal import (
+    FiscalIssuer,
+    InvoiceItem,
+    InvoiceRecord,
+    InvoiceSeries,
+    Product,
+    Refund,
+    RefundSequence,
+    SeriesCounter,
+)
 from billing.models.subscription import Subscription
 
 __all__ = [
+    'FiscalIssuer',
+    'InvoiceItem',
+    'InvoiceRecord',
+    'InvoiceSeries',
+    'Product',
+    'Refund',
+    'RefundSequence',
+    'SeriesCounter',
     'InvoiceSequence',
     'PatientInvoice',
     'Payment',

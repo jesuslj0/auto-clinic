@@ -99,6 +99,13 @@ class Service(TimeStampedModel):
         help_text='Color hexadecimal con el que se ve el servicio en la agenda.',
     )
     is_active = models.BooleanField(default=True)
+    # IVA al facturarlo (`billing/taxes.py`). El precio es final, con IVA incluido. Por
+    # defecto, exento por el art. 20 LIVA: la asistencia sanitaria de un podólogo.
+    vat_rate = models.DecimalField('IVA %', max_digits=5, decimal_places=2, default=Decimal('0'))
+    vat_exemption = models.CharField(
+        'Exención de IVA', max_length=2, blank=True, default='E1',
+        choices=[('', 'Sujeto a IVA'), ('E1', 'Exento: asistencia sanitaria (art. 20 LIVA)'), ('E6', 'Exento por otra causa')],
+    )
 
     class Meta:
         ordering = ['name']
@@ -215,6 +222,12 @@ class Service(TimeStampedModel):
 
         if self.category_id and self.clinic_id and self.category.clinic_id != self.clinic_id:
             errores['category'] = 'La categoría pertenece a otra clínica.'
+
+        from billing.taxes import validate_tax
+
+        tax_error = validate_tax(self.vat_rate, self.vat_exemption)
+        if tax_error:
+            errores['vat_exemption'] = tax_error
 
         if self.has_variable_price:
             if (

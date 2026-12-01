@@ -7,6 +7,8 @@ plantilla que devuelve la vista.
 """
 from django.urls import path
 
+from billing import fiscal_views
+
 from billing.views import (
     InvoiceDeleteView,
     InvoiceIssueView,
@@ -60,4 +62,27 @@ urlpatterns = [
         name='invoice-procedure',
     ),
     path('<int:pk>/eliminar/', InvoiceDeleteView.as_view(), name='invoice-delete'),
+    # Base fiscal (ver `billing/fiscal_views.py`).
+    path('<int:pk>/emisor/', fiscal_views.InvoiceIssuerView.as_view(), name='invoice-issuer'),
+    path('<int:pk>/lineas/', fiscal_views.InvoiceItemAddView.as_view(), name='invoice-item-add'),
+    path(
+        '<int:pk>/lineas/<int:item_id>/quitar/',
+        fiscal_views.InvoiceItemRemoveView.as_view(), name='invoice-item-remove',
+    ),
+    path('<int:pk>/rectificar/', fiscal_views.InvoiceRectifyView.as_view(), name='invoice-rectify'),
+    path(
+        '<int:pk>/cobros/<int:payment_id>/devolver/',
+        fiscal_views.PaymentRefundView.as_view(), name='payment-refund',
+    ),
+    path('datos-fiscales/', fiscal_views.FiscalSettingsView.as_view(), name='fiscal-settings'),
+    path('datos-fiscales/nuevo/', fiscal_views.FiscalIssuerFormView.as_view(), name='fiscal-issuer-create'),
+    path('datos-fiscales/<int:pk>/', fiscal_views.FiscalIssuerFormView.as_view(), name='fiscal-issuer-update'),
+    path(
+        'datos-fiscales/<int:pk>/por-defecto/',
+        fiscal_views.FiscalIssuerDefaultView.as_view(), name='fiscal-issuer-default',
+    ),
+    path('productos/', fiscal_views.ProductListView.as_view(), name='product-list'),
+    path('productos/nuevo/', fiscal_views.ProductFormView.as_view(), name='product-create'),
+    path('productos/<int:pk>/', fiscal_views.ProductFormView.as_view(), name='product-update'),
+    path('productos/<int:pk>/eliminar/', fiscal_views.ProductDeleteView.as_view(), name='product-delete'),
 ]

@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load billing_extras %}
+{% load billing_extras purchase_extras %}
 {% comment %}
 La factura. Dos caras del mismo documento, según su estado:
 
@@ -52,6 +52,12 @@ el de «Registrar cobro» vive dentro del panel de la derecha—.
                     {{ invoice.status|invoice_status_icon:"h-3.5 w-3.5" }}
                     {{ invoice.get_status_display }}
                 </span>
+                {% if invoice.invoice_type %}
+                <span class="ml-1 inline-flex items-center rounded-full bg-muted-strong px-3 py-1 text-xs font-semibold text-content-muted">{{ invoice.get_invoice_type_display }}</span>
+                {% endif %}
+                {% if rectification %}
+                <a href="{% url 'billing:invoice-detail' rectification.pk %}" class="ml-1 inline-flex items-center rounded-full bg-warning-soft px-3 py-1 text-xs font-semibold text-warning ring-1 ring-warning-line hover:underline">Rectificada por {{ rectification.number }}</a>
+                {% endif %}
                 <h2 class="mt-3 truncate text-lg font-semibold text-content">
                     {% if invoice.patient %}
                     <a href="{% url 'patients:tab-procedures' invoice.patient.id %}" class="transition hover:text-brand-fg">{{ invoice.patient }}</a>
@@ -84,6 +90,31 @@ el de «Registrar cobro» vive dentro del panel de la derecha—.
                 <p class="text-2xl font-semibold text-content">{{ invoice.total|euros }}</p>
             </div>
         </div>
+
+        {% if invoice.rectifies %}
+        <div class="mt-4 rounded-2xl bg-warning-soft px-4 py-3 ring-1 ring-warning-line">
+            <p class="text-xs font-semibold uppercase tracking-wide text-warning">Rectifica a <a href="{% url 'billing:invoice-detail' invoice.rectifies.pk %}" class="underline">{{ invoice.rectifies.number }}</a> (por diferencias)</p>
+            <p class="mt-1 text-sm text-warning">{{ invoice.rectification_reason }}</p>
+        </div>
+        {% endif %}
+
+        {% if invoice.issuer_snapshot %}
+        <div class="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+            <div class="rounded-2xl bg-muted px-4 py-3">
+                <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Emisor</p>
+                <p class="mt-1 font-semibold text-content">{{ invoice.issuer_snapshot.legal_name }}</p>
+                <p class="text-content-muted">NIF {{ invoice.issuer_snapshot.tax_id }}</p>
+                <p class="text-content-subtle">{{ invoice.issuer_snapshot.address }}{% if invoice.issuer_snapshot.postal_code or invoice.issuer_snapshot.city %}, {{ invoice.issuer_snapshot.postal_code }} {{ invoice.issuer_snapshot.city }}{% endif %}</p>
+            </div>
+            <div class="rounded-2xl bg-muted px-4 py-3">
+                <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Destinatario</p>
+                <p class="mt-1 font-semibold text-content">{{ invoice.recipient_snapshot.name|default:invoice.frozen_patient_name }}</p>
+                {% if invoice.recipient_snapshot.tax_id %}<p class="text-content-muted">NIF {{ invoice.recipient_snapshot.tax_id }}</p>{% endif %}
+                {% if invoice.recipient_snapshot.address %}<p class="text-content-subtle">{{ invoice.recipient_snapshot.address }}{% if invoice.recipient_snapshot.postal_code or invoice.recipient_snapshot.city %}, {{ invoice.recipient_snapshot.postal_code }} {{ invoice.recipient_snapshot.city }}{% endif %}</p>{% endif %}
+            </div>
+        </div>
+        {% if invoice.operation_date %}<p class="mt-2 text-xs text-content-subtle">Fecha de la operación: {{ invoice.operation_date|date:"j \d\e F \d\e Y" }}</p>{% endif %}
+        {% endif %}
 
         {% if invoice.is_void and invoice.void_reason %}
         <div class="mt-4 rounded-2xl bg-danger-soft px-4 py-3 ring-1 ring-danger-line">
@@ -131,7 +162,7 @@ el de «Registrar cobro» vive dentro del panel de la derecha—.
         </ul>
         {% else %}
         <p class="px-6 py-10 text-center text-sm text-content-subtle">
-            Este borrador todavía no tiene procedimientos. Añade alguno de los pendientes para poder emitirlo.
+            Este borrador todavía no tiene procedimientos. Añade alguno de los pendientes, o un producto o concepto abajo.
         </p>
         {% endif %}
     </section>
@@ -167,6 +198,109 @@ el de «Registrar cobro» vive dentro del panel de la derecha—.
     </section>
     {% endif %}
 
+    {# --- Productos y conceptos libres --- #}
+    <section class="overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+        <div class="border-b border-line px-6 py-5">
+            <h3 class="text-lg font-semibold text-content">Productos y otros conceptos</h3>
+            <p class="mt-1 text-sm text-content-subtle">Lo que no es un procedimiento: plantillas, cremas, un material… Precio final, con IVA incluido.</p>
+        </div>
+        {% if items %}
+        <ul class="divide-y divide-line">
+            {% for item in items %}
+            <li class="flex items-start justify-between gap-3 px-5 py-4 sm:px-6">
+                <div class="min-w-0">
+                    <p class="break-words text-sm font-medium text-content">{{ item.description }}</p>
+                    <p class="mt-1 text-xs text-content-subtle">
+                        {{ item.quantity|floatformat:"-2" }} × {{ item.unit_price|euros }}
+                        · {% if item.vat_exemption %}exento{% else %}IVA {{ item.vat_rate|floatformat:"-2" }} %{% endif %}
+                    </p>
+                </div>
+                <div class="flex flex-shrink-0 items-center gap-3">
+                    <span class="text-sm font-semibold text-content">{{ item.amount|euros }}</span>
+                    <form method="post" action="{% url 'billing:invoice-item-remove' invoice.pk item.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="icon-btn-ghost h-8 w-8" aria-label="Quitar {{ item.description }}" title="Quitar">
+                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                        </button>
+                    </form>
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        <form method="post" action="{% url 'billing:invoice-item-add' invoice.pk %}" class="grid gap-3 border-t border-line px-5 py-5 sm:grid-cols-6 sm:px-6"
+              x-data="{ free: true }">
+            {% csrf_token %}
+            <div class="sm:col-span-3">
+                <label for="{{ item_form.product.id_for_label }}" class="mb-1 block text-xs font-medium text-content-subtle">{{ item_form.product.label }}</label>
+                <select name="{{ item_form.product.html_name }}" id="{{ item_form.product.id_for_label }}" @change="free = !$event.target.value"
+                        class="block w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-content focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <option value="">— Concepto libre —</option>
+                    {% for product in item_form.fields.product.queryset %}<option value="{{ product.pk }}">{{ product.name }} · {{ product.price|euros }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="sm:col-span-3">
+                <label for="{{ item_form.description.id_for_label }}" class="mb-1 block text-xs font-medium text-content-subtle">Concepto <span x-show="!free" class="font-normal text-content-faint">(opcional: si no, el del producto)</span></label>
+                {{ item_form.description }}
+            </div>
+            <div class="sm:col-span-1">
+                <label for="{{ item_form.quantity.id_for_label }}" class="mb-1 block text-xs font-medium text-content-subtle">Cantidad</label>
+                {{ item_form.quantity }}
+            </div>
+            <div class="sm:col-span-2">
+                <label for="{{ item_form.unit_price.id_for_label }}" class="mb-1 block text-xs font-medium text-content-subtle">Precio (IVA incl.) <span x-show="!free" class="font-normal text-content-faint">(vacío: el del producto)</span></label>
+                {{ item_form.unit_price }}
+            </div>
+            <div class="sm:col-span-1" x-show="free">
+                <label for="{{ item_form.vat_rate.id_for_label }}" class="mb-1 block text-xs font-medium text-content-subtle">IVA</label>
+                {{ item_form.vat_rate }}
+            </div>
+            <div class="sm:col-span-2" x-show="free">
+                <label for="{{ item_form.vat_exemption.id_for_label }}" class="mb-1 block text-xs font-medium text-content-subtle">Exención</label>
+                {{ item_form.vat_exemption }}
+            </div>
+            <div class="flex items-end sm:col-span-6 sm:justify-end">
+                <button type="submit" class="btn-outlined">Añadir al borrador</button>
+            </div>
+        </form>
+    </section>
+
+    {# --- Emisor y desglose previsto --- #}
+    <section class="rounded-3xl bg-surface px-5 py-5 shadow-soft ring-1 ring-line sm:px-6">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+            <div>
+                <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Se emitirá a nombre de</p>
+                {% if issuers|length > 1 %}
+                <form method="post" action="{% url 'billing:invoice-issuer' invoice.pk %}" class="mt-1 flex gap-2">
+                    {% csrf_token %}
+                    <select name="issuer" onchange="this.form.submit()" class="rounded-xl border border-line-strong bg-surface py-2 pl-3 pr-9 text-sm text-content focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        {% for issuer in issuers %}<option value="{{ issuer.pk }}" {% if current_issuer and issuer.pk == current_issuer.pk %}selected{% endif %}>{{ issuer }}</option>{% endfor %}
+                    </select>
+                    <noscript><button type="submit" class="btn-secondary">Cambiar</button></noscript>
+                </form>
+                {% else %}
+                <p class="mt-1 text-sm font-semibold text-content">{{ current_issuer }}</p>
+                {% endif %}
+                {% if current_issuer and current_issuer.missing_fields %}
+                <p class="mt-1 text-xs text-warning">Faltan datos fiscales ({{ current_issuer.missing_fields|join:", "|lower }}). {% if can_manage_billing %}<a href="{% url 'billing:fiscal-settings' %}" class="font-semibold underline">Complétalos</a>{% else %}Pide a un administrador que los complete{% endif %} antes de emitir.</p>
+                {% endif %}
+                <p class="mt-2 text-xs text-content-subtle">
+                    {% if invoice.patient.tax_id %}Factura completa: el paciente tiene NIF/NIE/pasaporte.{% else %}Factura simplificada (hasta 400 €): el paciente no tiene NIF en su ficha.{% endif %}
+                </p>
+            </div>
+            {% if preview_breakdown %}
+            <table class="text-sm">
+                <thead class="text-xs text-content-subtle"><tr><th class="pr-4 text-left font-medium">IVA</th><th class="pr-4 text-right font-medium">Base</th><th class="text-right font-medium">Cuota</th></tr></thead>
+                <tbody>
+                {% for row in preview_breakdown %}
+                    <tr><td class="pr-4 text-content-muted">{% if row.exemption %}Exento{% else %}{{ row.rate }} %{% endif %}</td><td class="pr-4 text-right text-content">{{ row.base|euros }}</td><td class="text-right text-content">{{ row.vat|euros }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+        </div>
+    </section>
+
     {# --- Acciones del borrador --- #}
     <section class="flex flex-col gap-3 rounded-3xl bg-surface px-5 py-4 shadow-soft ring-1 ring-line sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <p class="text-sm text-content-subtle">
@@ -175,7 +309,7 @@ el de «Registrar cobro» vive dentro del panel de la derecha—.
         <div class="flex flex-wrap gap-3">
             <button type="button" @click="modal = 'delete'" class="btn-secondary">Eliminar borrador</button>
             {% if can_manage_billing %}
-            <button type="button" @click="modal = 'issue'" class="btn-primary" {% if not procedures %}disabled{% endif %}>Emitir factura</button>
+            <button type="button" @click="modal = 'issue'" class="btn-primary" {% if not can_issue %}disabled{% endif %}>Emitir factura</button>
             {% endif %}
         </div>
     </section>
@@ -194,6 +328,7 @@ el de «Registrar cobro» vive dentro del panel de la derecha—.
                     <tr>
                         <th scope="col" class="whitespace-nowrap px-6 py-4 font-semibold">Fecha</th>
                         <th scope="col" class="px-6 py-4 font-semibold">Concepto</th>
+                        {% if invoice.tax_breakdown %}<th scope="col" class="w-px whitespace-nowrap px-6 py-4 text-right font-semibold">IVA</th>{% endif %}
                         <th scope="col" class="w-px whitespace-nowrap px-6 py-4 text-right font-semibold">Importe</th>
                     </tr>
                 </thead>
@@ -201,16 +336,25 @@ el de «Registrar cobro» vive dentro del panel de la derecha—.
                     {% for line in lines %}
                     <tr>
                         <td class="whitespace-nowrap px-6 py-4 text-content-muted">{{ line.performed_at|slice:":10" }}</td>
-                        <td class="px-6 py-4 font-medium text-content">{{ line.service_name }}</td>
+                        <td class="px-6 py-4 font-medium text-content">{{ line.description|default:line.service_name }}{% if line.quantity and line.quantity != '1' %} <span class="text-xs font-normal text-content-subtle">× {{ line.quantity }}</span>{% endif %}</td>
+                        {% if invoice.tax_breakdown %}<td class="whitespace-nowrap px-6 py-4 text-right text-content-subtle">{% if line.vat_exemption %}Exento{% else %}{{ line.vat_rate }} %{% endif %}</td>{% endif %}
                         <td class="whitespace-nowrap px-6 py-4 text-right font-semibold text-content">{{ line.price|euros }}</td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="3" class="px-6 py-10 text-center text-sm text-content-subtle">Esta factura no tiene líneas registradas.</td></tr>
+                    <tr><td colspan="4" class="px-6 py-10 text-center text-sm text-content-subtle">Esta factura no tiene líneas registradas.</td></tr>
                     {% endfor %}
                 </tbody>
                 <tfoot class="border-t border-line bg-muted">
+                    {% for row in invoice.tax_breakdown %}
+                    <tr class="text-xs">
+                        <th scope="row" colspan="{% if invoice.tax_breakdown %}3{% else %}2{% endif %}" class="px-6 py-2 text-right font-medium text-content-subtle">
+                            {% if row.exemption %}Base exenta{% else %}Base al {{ row.rate }} % · cuota {{ row.vat|euros }}{% endif %}
+                        </th>
+                        <td class="whitespace-nowrap px-6 py-2 text-right text-content-muted">{{ row.base|euros }}</td>
+                    </tr>
+                    {% endfor %}
                     <tr>
-                        <th scope="row" colspan="2" class="px-6 py-4 text-right font-semibold text-content-muted">Total</th>
+                        <th scope="row" colspan="{% if invoice.tax_breakdown %}3{% else %}2{% endif %}" class="px-6 py-4 text-right font-semibold text-content-muted">Total{% if invoice.tax_breakdown %} (IVA incluido){% endif %}</th>
                         <td class="whitespace-nowrap px-6 py-4 text-right font-semibold text-content">{{ invoice.total|euros }}</td>
                     </tr>
                 </tfoot>
@@ -218,13 +362,21 @@ el de «Registrar cobro» vive dentro del panel de la derecha—.
         </div>
     </section>
 
-    {% if invoice.is_issued %}
+    {% for row in invoice.tax_breakdown %}{% if row.exemption %}{% with legend=exemption_legends|get_item:row.exemption %}{% if legend %}
+    <p class="-mt-3 px-2 text-xs text-content-subtle">{{ legend }}.</p>
+    {% endif %}{% endwith %}{% endif %}{% endfor %}
+    {% if invoice.issuer_snapshot.invoice_note %}<p class="-mt-3 whitespace-pre-line px-2 text-xs text-content-faint">{{ invoice.issuer_snapshot.invoice_note }}</p>{% endif %}
+
+    {% if invoice.is_issued and not invoice.is_rectifying and not rectification %}
     <section class="flex flex-col gap-3 rounded-3xl bg-surface px-5 py-4 shadow-soft ring-1 ring-line sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <p class="text-sm text-content-subtle">
-            Una factura emitida no se corrige: se anula y se emite otra.{% if not can_manage_billing %} Solo un administrador puede anularla.{% endif %}
+            Una factura emitida no se corrige: se rectifica (si ya se entregó) o se anula (si no debió emitirse). Si hay dinero cobrado, primero se devuelve.{% if not can_manage_billing %} Solo un administrador puede anularla o rectificarla.{% endif %}
         </p>
         {% if can_manage_billing %}
-        <button type="button" @click="modal = 'void'" class="btn-danger">Anular factura</button>
+        <div class="flex flex-shrink-0 flex-wrap gap-2">
+            <button type="button" @click="modal = 'rectify'" class="btn-secondary">Rectificar</button>
+            <button type="button" @click="modal = 'void'" class="btn-danger">Anular</button>
+        </div>
         {% endif %}
     </section>
     {% endif %}
@@ -277,13 +429,34 @@ el de «Registrar cobro» vive dentro del panel de la derecha—.
     </div>
     {% endif %}
 
-    {% if invoice.is_issued and can_manage_billing %}
+    {% if invoice.is_issued and can_manage_billing and not invoice.is_rectifying and not rectification %}
+    <div x-show="modal === 'rectify'" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="modal-rectify-title">
+        <div x-show="modal === 'rectify'" x-transition.opacity @click="modal = null" class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"></div>
+        <div x-show="modal === 'rectify'" x-transition class="relative w-full max-w-md rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6">
+            <h3 id="modal-rectify-title" class="text-base font-semibold text-content">¿Rectificar la factura {{ invoice.number }}?</h3>
+            <p class="mt-2 text-sm text-content-subtle">
+                Se emite una factura rectificativa con su propio número, por el mismo importe en negativo, que deja esta sin efecto. Esta se conserva tal cual y sus procedimientos vuelven a estar pendientes, para facturarlos bien.
+                {% if invoice.amount_collected %}<strong class="font-semibold text-warning">Antes hay que devolver los {{ invoice.amount_collected|euros }} cobrados</strong> (en el panel de cobros).{% endif %}
+            </p>
+            <form method="post" action="{% url 'billing:invoice-rectify' invoice.pk %}" class="mt-4">
+                {% csrf_token %}
+                <label for="rectify-reason" class="mb-1.5 block text-sm font-medium text-content-muted">Motivo de la rectificación</label>
+                <textarea name="reason" id="rectify-reason" rows="3" required placeholder="Ej. Se facturó un tratamiento que no se hizo"
+                          class="block w-full resize-none rounded-xl border border-line-strong bg-surface px-4 py-2.5 text-sm text-content placeholder-content-faint shadow-sm transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+                <div class="mt-5 flex justify-end gap-3">
+                    <button type="button" @click="modal = null" class="btn-secondary">Volver</button>
+                    <button type="submit" class="btn-primary">Emitir rectificativa</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <div x-show="modal === 'void'" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="modal-void-title">
         <div x-show="modal === 'void'" x-transition.opacity @click="modal = null" class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"></div>
         <div x-show="modal === 'void'" x-transition class="relative w-full max-w-md rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6">
             <h3 id="modal-void-title" class="text-base font-semibold text-content">¿Anular la factura {{ invoice.number }}?</h3>
             <p class="mt-2 text-sm text-content-subtle">
-                El número se queda gastado y la factura sigue siendo legible entera, pero deja de tener efecto. Sus procedimientos vuelven a estar pendientes de facturar.
+                Solo para una factura que <strong class="font-semibold">no debió emitirse</strong> (un duplicado, el paciente equivocado): si ya se entregó, mejor rectificarla. El número se queda gastado, la factura sigue legible y sus procedimientos vuelven a estar pendientes.
             </p>
             <form method="post" action="{% url 'billing:invoice-void' invoice.pk %}" class="mt-4">
                 {% csrf_token %}

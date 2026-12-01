@@ -68,3 +68,22 @@ class PaymentFrozen(Exception):
     Un pago nace confirmado y gasta un número de serie: el importe, el método,
     la fecha y el número son el documento y no se reescriben.
     """
+
+
+class FiscalDataMissing(Exception):
+    """El emisor no tiene los datos que una factura tiene que llevar (nombre, NIF,
+    domicilio). Se arregla en «Facturación → Datos fiscales»."""
+
+
+class RecipientDataRequired(Exception):
+    """Una factura simplificada no puede pasar de 400 € (art. 4 RD 1619/2012): por
+    encima, la factura es completa y necesita el NIF/NIE/pasaporte del paciente."""
+
+
+class InvoiceNotRectifiable(Exception):
+    """Solo se rectifica una factura emitida, que no sea ella misma rectificativa, que
+    no esté ya rectificada y sin dinero cobrado pendiente de devolver."""
+
+
+class RefundTooLarge(Exception):
+    """Se intentó devolver más de lo que entró con ese cobro."""

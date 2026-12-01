@@ -1785,7 +1785,8 @@ class PerformedProcedure(SoftDeleteModel, TimeStampedModel):
         emitida, mover una línea de sitio cambiaría lo que dice un documento ya
         entregado, así que se veta aquí: la barrera no puede estar solo en la
         puerta buena. Anular sí lo permite, y a propósito —una factura anulada
-        libera sus procedimientos para que puedan volver a facturarse—.
+        libera sus procedimientos para que puedan volver a facturarse—, y
+        rectificar también: la rectificativa deja la original sin efecto.
         """
         if self.invoice_id:
             invoice = self.invoice
@@ -1801,7 +1802,10 @@ class PerformedProcedure(SoftDeleteModel, TimeStampedModel):
         from billing.models import PatientInvoice
 
         previous = PatientInvoice.all_objects.filter(pk=loaded).first()
-        if previous is not None and previous.status == PatientInvoice.Status.ISSUED:
+        # Una factura emitida y ya rectificada (la rectificativa la deja sin efecto)
+        # suelta sus procedimientos igual que una anulada, para volver a facturarlos.
+        if (previous is not None and previous.status == PatientInvoice.Status.ISSUED
+                and not previous.is_rectified):
             raise ProtectedClinicalRecord(
                 f'El procedimiento #{self.pk} está cobrado en la factura '
                 f'{previous}, que ya está emitida. Para sacarlo de ahí, '

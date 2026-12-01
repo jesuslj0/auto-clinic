@@ -32,12 +32,16 @@ class ServiceForm(forms.ModelForm):
             'price_type',
             'price',
             'price_max',
+            'vat_rate',
+            'vat_exemption',
             'is_active',
         ]
         widgets = {
             'description': forms.Textarea(attrs={'rows': 3}),
         }
         labels = {
+            'vat_rate': 'IVA (%)',
+            'vat_exemption': 'Exención de IVA',
             'name': 'Nombre',
             'description': 'Descripción',
             'color': 'Color en la agenda',
@@ -56,8 +60,11 @@ class ServiceForm(forms.ModelForm):
 
         # Un envío que no trae el tipo describe un servicio de valor fijo, que
         # es como se comportaba el formulario antes de existir los rangos.
-        for campo in ('duration_type', 'price_type'):
+        for campo in ('duration_type', 'price_type', 'vat_rate', 'vat_exemption'):
             self.fields[campo].required = False
+        # El tipo se pinta en formato español («0,00», «21,00»): tiene que aceptarlo al volver.
+        self.fields['vat_rate'].localize = True
+        self.fields['vat_rate'].widget.is_localized = True
 
         # El color no es obligatorio (`Service.save()` asigna uno), pero en un alta se
         # ofrece ya el siguiente libre de la paleta para que se vea qué se va a guardar.
@@ -111,3 +118,29 @@ class ServiceForm(forms.ModelForm):
         if commit:
             service.save()
         return service
+
+
+    # -- IVA ------------------------------------------------------------------
+    # Precio final con IVA incluido. Si el formulario no los trae (un cliente que no
+    # los conoce), se conserva lo que ya tenía el servicio: exento por defecto.
+
+    def clean_vat_rate(self):
+        from decimal import Decimal
+
+        if self.add_prefix('vat_rate') not in self.data:
+            return self.instance.vat_rate if self.instance.pk else Decimal('0')
+        value = self.cleaned_data.get('vat_rate')
+        return Decimal('0') if value is None else value
+
+    def clean_vat_exemption(self):
+        if self.add_prefix('vat_exemption') not in self.data:
+            return self.instance.vat_exemption if self.instance.pk else 'E1'
+        return self.cleaned_data.get('vat_exemption') or ''
+
+    def _post_clean(self):
+        # Exento = tipo 0, diga lo que diga el campo del tipo (que en pantalla está oculto).
+        from decimal import Decimal
+
+        if self.cleaned_data.get('vat_exemption'):
+            self.cleaned_data['vat_rate'] = Decimal('0')
+        super()._post_clean()

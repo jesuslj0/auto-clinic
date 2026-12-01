@@ -1,0 +1,19 @@
+{% comment %}Campos de un formulario sencillo en rejilla de dos columnas. `wide`: nombres que ocupan las dos.{% endcomment %}
+<div class="grid gap-4 px-5 py-6 sm:grid-cols-2 sm:px-8">
+    {% for field in form %}
+    {% if field.is_hidden %}{{ field }}{% else %}
+    <div class="{% if field.name in wide %}sm:col-span-2{% endif %}">
+        {% if field.field.widget.input_type == 'checkbox' %}
+        <label class="flex items-center gap-2 text-sm text-content-muted">{{ field }} {{ field.label }}</label>
+        {% else %}
+        <label for="{{ field.id_for_label }}" class="mb-1.5 block text-sm font-medium text-content-muted">
+            {{ field.label }}{% if not field.field.required %} <span class="font-normal text-content-faint">(opcional)</span>{% endif %}
+        </label>
+        <div class="{% if field.errors %}[&_input]:border-danger [&_select]:border-danger [&_textarea]:border-danger{% endif %}">{{ field }}</div>
+        {% endif %}
+        {% if field.errors %}<p class="mt-1.5 text-xs text-danger">{{ field.errors|join:", " }}</p>
+        {% elif field.help_text %}<p class="mt-1.5 text-xs text-content-faint">{{ field.help_text }}</p>{% endif %}
+    </div>
+    {% endif %}
+    {% endfor %}
+</div>

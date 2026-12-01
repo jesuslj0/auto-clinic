@@ -9,7 +9,16 @@ class BillingConfig(AppConfig):
     def ready(self):
         from audit import registry
 
-        from billing.models import PatientInvoice, Payment
+        from billing.models import (
+            FiscalIssuer,
+            InvoiceItem,
+            InvoiceRecord,
+            InvoiceSeries,
+            PatientInvoice,
+            Payment,
+            Product,
+            Refund,
+        )
 
         # La factura cuelga de procedimientos clínicos y es justo el documento
         # que se discute años después: qué se cobró, cuándo y por cuánto. Se
@@ -20,7 +29,7 @@ class BillingConfig(AppConfig):
         # `InvoiceSequence` NO se audita: es el contador, no el documento.
         registry.register(
             PatientInvoice,
-            sensitive=['void_reason'],
+            sensitive=['void_reason', 'rectification_reason'],
             patient_resolver=lambda invoice: invoice.patient,
         )
 
@@ -33,4 +42,24 @@ class BillingConfig(AppConfig):
         registry.register(
             Payment,
             patient_resolver=lambda payment: payment.invoice.patient,
+        )
+
+        # Base fiscal. El emisor y sus series son configuración de la clínica; los
+        # productos, su catálogo. Una línea libre de un borrador puede llevar texto
+        # que identifique al paciente: su concepto va como sensible. La devolución,
+        # como el cobro, entera. El registro encadenado ya es inmutable (trigger),
+        # pero su alta queda también en el ChangeLog con quién la provocó.
+        registry.register(FiscalIssuer)
+        registry.register(InvoiceSeries)
+        registry.register(Product)
+        registry.register(
+            InvoiceItem, sensitive=['description'],
+            patient_resolver=lambda item: item.invoice.patient,
+        )
+        registry.register(
+            Refund, sensitive=['reason'],
+            patient_resolver=lambda refund: refund.invoice.patient,
+        )
+        registry.register(
+            InvoiceRecord, patient_resolver=lambda record: record.invoice.patient,
         )

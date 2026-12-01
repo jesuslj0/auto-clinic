@@ -30,8 +30,13 @@ from django.core.validators import MinValueValidator
 from django.db import models, transaction
 from django.utils import timezone
 
+from billing import taxes
 from billing.exceptions import (
     EmptyInvoice,
+    FiscalDataMissing,
+    InvoiceNotRectifiable,
+    RecipientDataRequired,
+    RefundTooLarge,
     InvoiceFrozen,
     InvoiceHasPayments,
     InvoiceNotDraft,
@@ -123,7 +128,23 @@ class PatientInvoice(SoftDeleteModel, TimeStampedModel):
         'clinic_id', 'patient_id', 'frozen_patient_name',
         'created_by_id', 'frozen_created_by_name',
         'number', 'issued_at', 'total', 'lines',
+        'issuer_id', 'series_id', 'invoice_type', 'issuer_snapshot', 'recipient_snapshot',
+        'base_total', 'vat_total', 'tax_breakdown', 'operation_date',
+        'rectifies_id', 'rectification_reason',
     )
+
+    #: Por encima, una factura simplificada no vale (art. 4.1 RD 1619/2012).
+    SIMPLIFIED_LIMIT = Decimal('400.00')
+
+    class InvoiceType(models.TextChoices):
+        """Los códigos de Verifactu/SII. Vacío: emitida antes de la base fiscal."""
+
+        COMPLETE = 'F1', 'Factura completa'
+        SIMPLIFIED = 'F2', 'Factura simplificada'
+        RECTIFYING = 'R4', 'Factura rectificativa'
+        RECTIFYING_SIMPLIFIED = 'R5', 'Factura rectificativa (simplificada)'
+
+    RECTIFYING_TYPES = (InvoiceType.RECTIFYING, InvoiceType.RECTIFYING_SIMPLIFIED)
 
     class Status(models.TextChoices):
         DRAFT = 'draft', 'Borrador'
@@ -194,6 +215,30 @@ class PatientInvoice(SoftDeleteModel, TimeStampedModel):
         help_text='Nombre de quien la registró, al emitir. Copia, no referencia.',
     )
 
+    # -- Base fiscal --------------------------------------------------------
+    # Quién factura. En un borrador puede cambiarse; al emitir se copia a
+    # `issuer_snapshot`, que es lo que se imprime para siempre.
+    issuer = models.ForeignKey(
+        'billing.FiscalIssuer', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='invoices', verbose_name='Emisor',
+    )
+    series = models.ForeignKey(
+        'billing.InvoiceSeries', on_delete=models.PROTECT, null=True, blank=True, related_name='invoices',
+    )
+    invoice_type = models.CharField(max_length=2, choices=InvoiceType.choices, blank=True)
+    issuer_snapshot = models.JSONField(default=dict, blank=True)
+    recipient_snapshot = models.JSONField(default=dict, blank=True)
+    base_total = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    vat_total = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    tax_breakdown = models.JSONField(default=list, blank=True)
+    # Fecha de la operación, solo si es distinta de la de expedición (art. 6.1.f).
+    operation_date = models.DateField(null=True, blank=True)
+    # Rectificativa: a qué factura rectifica y por qué.
+    rectifies = models.ForeignKey(
+        'self', on_delete=models.PROTECT, null=True, blank=True, related_name='rectifications',
+    )
+    rectification_reason = models.TextField(blank=True)
+
     objects = PatientInvoiceManager()
     all_objects = AllObjectsManager()
 
@@ -208,8 +253,9 @@ class PatientInvoice(SoftDeleteModel, TimeStampedModel):
             models.Index(fields=['patient', 'status'], name='idx_invoice_patient_status'),
         ]
         constraints = [
+            # Solo una rectificativa puede ir en negativo: deshace la original.
             models.CheckConstraint(
-                condition=models.Q(total__gte=0),
+                condition=models.Q(total__gte=0) | models.Q(invoice_type__in=['R4', 'R5']),
                 name='billing_patient_invoice_total_positive',
             ),
             # Un borrador no tiene número ni fecha de emisión, y una factura
@@ -263,32 +309,98 @@ class PatientInvoice(SoftDeleteModel, TimeStampedModel):
     def is_void(self) -> bool:
         return self.status == self.Status.VOID
 
+    @property
+    def is_rectifying(self) -> bool:
+        return self.invoice_type in self.RECTIFYING_TYPES
+
+    @property
+    def rectification(self):
+        """La rectificativa emitida de esta factura, si la hay."""
+        return self.rectifications.filter(status=self.Status.ISSUED).first()
+
+    @property
+    def is_rectified(self) -> bool:
+        # En un listado lo trae `with_collection()` en la misma consulta.
+        if 'is_rectified_flag' in self.__dict__:
+            return bool(self.__dict__['is_rectified_flag'])
+        if not self.is_issued:
+            return False
+        return self.rectifications.filter(status=self.Status.ISSUED).exists()
+
+    @property
+    def collects_money(self) -> bool:
+        """Si contra esta factura entra dinero: emitida, ni rectificativa ni rectificada."""
+        return self.is_issued and not self.is_rectifying and not self.is_rectified
+
     # -- Contenido ---------------------------------------------------------
 
     def _line_from(self, procedure) -> dict:
-        """Copia literal de un procedimiento como línea de factura.
+        """Copia literal de un procedimiento como línea de factura, con su IVA.
 
         Se guarda lo que hay que poder leer años después sin resolver una sola
         FK. El `procedure_id` va como procedencia, nunca como fuente del importe.
+        El IVA sale del servicio al emitir (la factura lo congela); si el servicio
+        ya no existe, exento por el art. 20 (asistencia sanitaria).
         """
+        rate, exemption = taxes.DEFAULT_SERVICE_TAX
+        service = _safe_service(procedure)
+        if service is not None:
+            rate, exemption = service.vat_rate, service.vat_exemption
+        base, vat = taxes.split_gross(procedure.frozen_price, rate)
         return {
+            'kind': 'procedure',
             'procedure_id': procedure.pk,
             'service_name': procedure.frozen_service_name,
+            'description': procedure.frozen_service_name,
+            'quantity': '1',
+            'unit_price': str(procedure.frozen_price),
             'price': str(procedure.frozen_price),
             'performed_at': procedure.performed_at.isoformat(),
             'laterality': procedure.laterality,
             'affected_zone': procedure.affected_zone,
+            'vat_rate': str(Decimal(rate).normalize()),
+            'vat_exemption': exemption,
+            'base': str(base),
+            'vat': str(vat),
+        }
+
+    @staticmethod
+    def _line_from_item(item) -> dict:
+        amount = item.amount
+        base, vat = taxes.split_gross(amount, item.vat_rate)
+        return {
+            'kind': 'item',
+            'item_id': item.pk,
+            'product_id': item.product_id,
+            'service_name': item.description,
+            'description': item.description,
+            'quantity': str(item.quantity.normalize()),
+            'unit_price': str(item.unit_price),
+            'price': str(amount),
+            'performed_at': '',
+            'vat_rate': str(Decimal(item.vat_rate).normalize()),
+            'vat_exemption': item.vat_exemption,
+            'base': str(base),
+            'vat': str(vat),
         }
 
     def compute_total(self) -> Decimal:
-        """Suma de los procedimientos enganchados. Solo tiene sentido en borrador.
+        """Suma de procedimientos y líneas del borrador. Solo tiene sentido en borrador.
 
         Una factura emitida no recalcula: su importe es `total`, congelado.
         """
         total = sum(
             (p.frozen_price for p in self.procedures.all()), Decimal('0.00')
         )
+        if self.pk:
+            total += sum((item.amount for item in self.items.all()), Decimal('0.00'))
         return Decimal(total).quantize(Decimal('0.01'))
+
+    def draft_lines(self) -> list[dict]:
+        """Las líneas que tendría la factura si se emitiera ahora (con su IVA)."""
+        lines = [self._line_from(p) for p in self.procedures.order_by('performed_at', 'id')]
+        lines += [self._line_from_item(item) for item in self.items.all()]
+        return lines
 
     def refresh_total(self):
         """Recalcula el importe del borrador y lo guarda."""
@@ -335,32 +447,78 @@ class PatientInvoice(SoftDeleteModel, TimeStampedModel):
 
     @transaction.atomic
     def issue(self):
-        """Emite la factura: copia sus líneas, fija el importe y toma número.
+        """Emite la factura: copia sus líneas con su IVA, fija importes y toma número.
 
         A partir de aquí el documento está cerrado. Los procedimientos siguen
         colgando de ella como procedencia, pero lo que la factura dice ya no sale
-        de ellos: sale de `lines` y `total`.
+        de ellos: sale de `lines`, `total` y el desglose.
+
+        - El emisor (el elegido o el de la clínica) tiene que tener nombre, NIF y
+          domicilio: si no, `FiscalDataMissing`.
+        - Completa (F1) si el paciente tiene NIF/NIE/pasaporte; si no, simplificada
+          (F2), que solo vale hasta 400 € (`RecipientDataRequired`).
+        - Deja su registro en la cadena del emisor (`billing.verifactu`).
         """
+        from billing import verifactu
+        from billing.models.fiscal import FiscalIssuer, InvoiceSeries
+
         self._require_draft()
-        procedures = list(self.procedures.order_by('performed_at', 'id'))
-        if not procedures:
+        lines = self.draft_lines()
+        if not lines:
             raise EmptyInvoice(
-                'Una factura sin procedimientos no se puede emitir.'
+                'Una factura sin líneas no se puede emitir.'
             )
 
-        self.lines = [self._line_from(p) for p in procedures]
-        self.total = sum(
-            (Decimal(line['price']) for line in self.lines), Decimal('0.00')
-        ).quantize(Decimal('0.01'))
-        self.frozen_patient_name = str(self.patient)
+        issuer = self.issuer or FiscalIssuer.default_for(self.clinic)
+        missing = issuer.missing_fields()
+        if missing:
+            raise FiscalDataMissing(
+                f'Faltan datos fiscales de {issuer.legal_name or "la clínica"}: '
+                f'{", ".join(missing).lower()}. Complétalos en Facturación → Datos fiscales.'
+            )
+
+        total = sum((Decimal(line['price']) for line in lines), Decimal('0.00')).quantize(Decimal('0.01'))
+        patient = self.patient
+        recipient = {
+            'name': str(patient),
+            'tax_id': getattr(patient, 'tax_id', '') or '',
+            'address': getattr(patient, 'address', '') or '',
+            'postal_code': getattr(patient, 'postal_code', '') or '',
+            'city': getattr(patient, 'city', '') or '',
+        }
+        if recipient['tax_id']:
+            invoice_type = self.InvoiceType.COMPLETE
+        elif total <= self.SIMPLIFIED_LIMIT:
+            invoice_type = self.InvoiceType.SIMPLIFIED
+        else:
+            raise RecipientDataRequired(
+                f'Esta factura es de {total} €: por encima de {self.SIMPLIFIED_LIMIT} € tiene que ser '
+                f'completa y hace falta el NIF, NIE o pasaporte de {patient}. Añádelo en su ficha '
+                f'(Editar → Datos de facturación).'
+            )
+
+        now = timezone.now()
+        series = issuer.series_for(InvoiceSeries.Kind.ORDINARY)
+        self.issuer = issuer
+        self.series = series
+        self.invoice_type = invoice_type
+        self.issuer_snapshot = issuer.snapshot()
+        self.recipient_snapshot = recipient
+        self.lines = lines
+        self.total = total
+        self.tax_breakdown = taxes.breakdown(lines)
+        self.base_total = sum((Decimal(line['base']) for line in lines), Decimal('0.00'))
+        self.vat_total = sum((Decimal(line['vat']) for line in lines), Decimal('0.00'))
+        self.operation_date = _operation_date(lines, self.clinic, now)
+        self.frozen_patient_name = str(patient)
         self._freeze_author_name()
         # Un solo instante para el número y la fecha: así el año de la serie y el
         # de `issued_at` no pueden quedar a ambos lados de un cambio de año.
-        now = timezone.now()
-        self.number = next_invoice_number(self.clinic, now)
+        self.number = series.next_number(self.clinic, now)
         self.issued_at = now
         self.status = self.Status.ISSUED
         self.save()
+        verifactu.append_record(self, 'alta')
         return self
 
     # `amount_collected` y `payment_state` son propiedades CON setter, y eso no
@@ -384,8 +542,11 @@ class PatientInvoice(SoftDeleteModel, TimeStampedModel):
         """
         if '_amount_collected' in self.__dict__:
             return self.__dict__['_amount_collected']
-        total = self.payments.aggregate(total=models.Sum('amount'))['total']
-        return (total or Decimal('0.00')).quantize(Decimal('0.01'))
+        total = self.payments.aggregate(total=models.Sum('amount'))['total'] or Decimal('0.00')
+        refunded = self.refunds.filter(deleted_at__isnull=True).aggregate(
+            total=models.Sum('amount'),
+        )['total'] or Decimal('0.00')
+        return (total - refunded).quantize(Decimal('0.01'))
 
     @amount_collected.setter
     def amount_collected(self, value):
@@ -393,7 +554,13 @@ class PatientInvoice(SoftDeleteModel, TimeStampedModel):
 
     @property
     def amount_due(self) -> Decimal:
-        """Lo que queda por cobrar. Nunca negativo: el sobrepago está vetado."""
+        """Lo que queda por cobrar. Nunca negativo: el sobrepago está vetado.
+
+        Una rectificativa no se cobra, y una factura rectificada ya no se debe: la
+        rectificativa la deja sin efecto (lo cobrado se devolvió antes de rectificar).
+        """
+        if self.is_rectifying or (self.is_issued and self.is_rectified):
+            return Decimal('0.00')
         return (self.total - self.amount_collected).quantize(Decimal('0.01'))
 
     @property
@@ -406,6 +573,8 @@ class PatientInvoice(SoftDeleteModel, TimeStampedModel):
         """
         if '_payment_state' in self.__dict__:
             return self.__dict__['_payment_state']
+        if self.is_rectifying or (self.is_issued and self.is_rectified):
+            return self.PaymentState.PAID
         collected = self.amount_collected
         if collected <= 0:
             return self.PaymentState.UNPAID
@@ -419,37 +588,132 @@ class PatientInvoice(SoftDeleteModel, TimeStampedModel):
 
     @transaction.atomic
     def void(self, reason=''):
-        """Anula una factura emitida y libera sus procedimientos.
+        """Anula una factura emitida por error y libera sus procedimientos.
+
+        Es para lo que **no debió emitirse** (un duplicado, el paciente equivocado):
+        deja un registro de anulación en la cadena. Para corregir una factura
+        entregada se emite una rectificativa (`rectify()`).
 
         No borra nada ni corrige nada: el número se queda gastado y el documento
-        sigue legible entero, que es lo que exige una serie correlativa. Los
-        procedimientos vuelven a estar pendientes de facturar, y se desenganchan
-        uno a uno —nunca con un `update()` masivo, que se saltaría la auditoría—.
+        sigue legible entero. Los procedimientos vuelven a estar pendientes de
+        facturar, uno a uno —nunca con un `update()` masivo, que se saltaría la
+        auditoría—.
 
-        **Una factura con cobros no se anula.** Anularla dejaría recibos
-        apuntando a un documento sin efecto y dinero sin destino contable, y hoy
-        no hay reembolso que deshaga un pago. Cuando lo haya, este veto es el
-        sitio donde se relaja.
+        **Con dinero cobrado no se anula**: primero se devuelve (`Payment.refund()`).
         """
+        from billing import verifactu
+
         if not self.is_issued:
             raise InvoiceNotIssued(
                 f'La factura {self} no está emitida: no hay nada que anular.'
             )
-        if self.payments.exists():
+        if self.amount_collected > 0:
             raise InvoiceHasPayments(
-                f'La factura {self} tiene cobros registrados y no se puede '
-                f'anular. Mientras no exista el reembolso, lo cobrado no se '
-                f'deshace.'
+                f'La factura {self} tiene {self.amount_collected} € cobrados. Devuelve '
+                f'primero lo cobrado y después anúlala.'
             )
+        if self.is_rectified:
+            raise InvoiceNotRectifiable(f'La factura {self} ya está rectificada: no se anula.')
         self.status = self.Status.VOID
         self.voided_at = timezone.now()
         self.void_reason = reason
         self.save()
 
+        self._release_procedures()
+        if self.issuer_id and self.invoice_type:
+            verifactu.append_record(self, 'anulacion')
+        return self
+
+    def _release_procedures(self):
         for procedure in self.procedures.all():
             procedure.invoice = None
             procedure.save(update_fields=['invoice', 'updated_at'])
-        return self
+
+    @transaction.atomic
+    def rectify(self, reason, *, created_by=None):
+        """Emite una rectificativa que deja esta factura sin efecto (por diferencias).
+
+        La rectificativa lleva las mismas líneas en negativo, su propio número de la
+        serie de rectificativas del emisor, y dice a qué factura rectifica y por qué.
+        La original no cambia: sigue emitida y legible, y queda rectificada. Sus
+        procedimientos vuelven a estar pendientes, para facturarlos bien.
+
+        Antes hay que devolver lo cobrado (`Payment.refund()`): una factura sin
+        efecto no puede quedarse con dinero.
+        """
+        from billing import verifactu
+        from billing.models.fiscal import FiscalIssuer, InvoiceSeries
+
+        locked = PatientInvoice.objects.select_for_update().get(pk=self.pk)
+        if not locked.is_issued or locked.is_rectifying:
+            raise InvoiceNotRectifiable(f'La factura {self} no se puede rectificar.')
+        if locked.is_rectified:
+            raise InvoiceNotRectifiable(f'La factura {self} ya tiene una rectificativa.')
+        if locked.amount_collected > 0:
+            raise InvoiceNotRectifiable(
+                f'La factura {self} tiene {locked.amount_collected} € cobrados. Devuelve primero '
+                f'lo cobrado (en el panel de cobros) y después rectifícala.'
+            )
+        if not (reason or '').strip():
+            raise InvoiceNotRectifiable('Indica el motivo de la rectificación.')
+
+        issuer = self.issuer or FiscalIssuer.default_for(self.clinic)
+        missing = issuer.missing_fields()
+        if missing:
+            raise FiscalDataMissing(
+                f'Faltan datos fiscales de {issuer.legal_name}: {", ".join(missing).lower()}.'
+            )
+
+        def negate(line):
+            out = dict(line)
+            for key in ('price', 'base', 'vat'):
+                if out.get(key) not in (None, ''):
+                    out[key] = str(-Decimal(out[key]))
+            return out
+
+        lines = [negate(line) for line in self.lines]
+        if not lines:
+            # Factura emitida antes de que las líneas llevaran IVA: una sola línea.
+            lines = [negate({
+                'kind': 'legacy', 'description': f'Factura {self.number}', 'service_name': f'Factura {self.number}',
+                'price': str(self.total), 'base': str(self.total), 'vat': '0',
+                'vat_rate': '0', 'vat_exemption': taxes.Exemption.ART_20,
+            })]
+        else:
+            for line in lines:
+                if 'base' not in line:      # factura antigua: exenta, base = importe
+                    line.update({'base': line['price'], 'vat': '0', 'vat_rate': '0',
+                                 'vat_exemption': taxes.Exemption.ART_20})
+
+        now = timezone.now()
+        series = issuer.series_for(InvoiceSeries.Kind.RECTIFYING)
+        simplified = self.invoice_type == self.InvoiceType.SIMPLIFIED
+        rectifying = PatientInvoice(
+            clinic=self.clinic,
+            patient_id=self.patient_id,
+            frozen_patient_name=self.frozen_patient_name,
+            created_by=created_by,
+            issuer=issuer,
+            series=series,
+            invoice_type=self.InvoiceType.RECTIFYING_SIMPLIFIED if simplified else self.InvoiceType.RECTIFYING,
+            issuer_snapshot=issuer.snapshot(),
+            recipient_snapshot=self.recipient_snapshot or {'name': self.frozen_patient_name},
+            lines=lines,
+            total=-self.total,
+            tax_breakdown=taxes.breakdown(lines),
+            base_total=sum((Decimal(line['base']) for line in lines), Decimal('0.00')),
+            vat_total=sum((Decimal(line['vat']) for line in lines), Decimal('0.00')),
+            rectifies=self,
+            rectification_reason=reason.strip(),
+            number=series.next_number(self.clinic, now),
+            issued_at=now,
+            status=self.Status.ISSUED,
+        )
+        rectifying._freeze_author_name()
+        rectifying.save()
+        self._release_procedures()
+        verifactu.append_record(rectifying, 'alta')
+        return rectifying
 
     # -- Integridad --------------------------------------------------------
 
@@ -733,6 +997,11 @@ class Payment(SoftDeleteModel, TimeStampedModel):
             )
         if invoice.is_deleted:
             raise ValidationError({'invoice': 'La factura está dada de baja.'})
+        if invoice.is_rectifying or invoice.is_rectified:
+            raise InvoiceNotPayable(
+                f'La factura {invoice} es rectificativa o está rectificada: contra ella no '
+                f'entra dinero.'
+            )
 
         if self.clinic_id is None:
             self.clinic_id = invoice.clinic_id
@@ -813,6 +1082,55 @@ class Payment(SoftDeleteModel, TimeStampedModel):
 
     # -- Borrado -----------------------------------------------------------
 
+    @property
+    def refunded_amount(self) -> Decimal:
+        # En el panel de cobros las devoluciones vienen precargadas: sin consulta por cobro.
+        cached = getattr(self, '_prefetched_objects_cache', {}).get('refunds')
+        if cached is not None:
+            total = sum((r.amount for r in cached if r.deleted_at is None), Decimal('0.00'))
+        else:
+            total = self.refunds.filter(deleted_at__isnull=True).aggregate(total=models.Sum('amount'))['total']
+        return (total or Decimal('0.00')).quantize(Decimal('0.01'))
+
+    @property
+    def refundable_amount(self) -> Decimal:
+        return (self.amount - self.refunded_amount).quantize(Decimal('0.01'))
+
+    @transaction.atomic
+    def refund(self, amount, method, *, reason='', created_by=None, refunded_at=None):
+        """Devuelve (parte de) este cobro. Deja una devolución numerada (`D-…`)."""
+        from billing.models.fiscal import Refund, next_refund_number
+
+        Payment.objects.select_for_update().get(pk=self.pk)
+        amount = Decimal(amount).quantize(Decimal('0.01'))
+        if amount <= 0:
+            raise RefundTooLarge('El importe a devolver tiene que ser mayor que cero.')
+        if amount > self.refundable_amount:
+            raise RefundTooLarge(
+                f'Del cobro {self} quedan {self.refundable_amount} € por devolver; '
+                f'no se pueden devolver {amount} €.'
+            )
+        if method not in self.Method.values:
+            raise ValidationError({'method': 'Ese método no existe.'})
+        when = refunded_at or timezone.now()
+        if when > timezone.now():
+            raise ValidationError({'refunded_at': 'La devolución no puede estar en el futuro.'})
+        refund = Refund(
+            clinic_id=self.clinic_id,
+            payment=self,
+            invoice_id=self.invoice_id,
+            amount=amount,
+            method=method,
+            refunded_at=when,
+            reason=reason,
+            frozen_receipt_number=self.receipt_number,
+            created_by=created_by,
+            frozen_created_by_name=str(created_by) if created_by else '',
+            refund_number=next_refund_number(self.invoice.clinic),
+        )
+        refund.save()
+        return refund
+
     def can_be_deleted(self) -> bool:
         # Un recibo gastó un número de la serie: misma regla que una factura
         # emitida. Ni física ni lógicamente.
@@ -824,3 +1142,25 @@ class Payment(SoftDeleteModel, TimeStampedModel):
             f'número de la serie. La devolución de un cobro será un documento '
             f'propio, todavía no implementado.'
         )
+
+
+def _safe_service(procedure):
+    """El servicio del procedimiento, o None si ya no existe (FK sin restricción)."""
+    if procedure.service_id is None:
+        return None
+    try:
+        return procedure.service
+    except ObjectDoesNotExist:
+        return None
+
+
+def _operation_date(lines, clinic, now):
+    """La fecha de la operación si todas las líneas son del mismo día y no es el de
+    expedición (art. 6.1.f RD 1619/2012); si no, None."""
+    from datetime import date
+
+    days = {line['performed_at'][:10] for line in lines if line.get('performed_at')}
+    if len(days) != 1 or any(line.get('kind') == 'item' for line in lines):
+        return None
+    day = date.fromisoformat(days.pop())
+    return None if day == now.astimezone(clinic_zone(clinic)).date() else day

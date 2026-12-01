@@ -42,7 +42,20 @@ from appointments.models import (
     ProfessionalTimeOff,
 )
 from audit.models import AccessLog, ChangeLog
-from billing.models import InvoiceSequence, PatientInvoice, Payment, ReceiptSequence
+from billing.models import (
+    FiscalIssuer,
+    InvoiceItem,
+    InvoiceRecord,
+    InvoiceSequence,
+    InvoiceSeries,
+    PatientInvoice,
+    Payment,
+    Product,
+    ReceiptSequence,
+    Refund,
+    RefundSequence,
+    SeriesCounter,
+)
 from clinical.models import (
     Addendum,
     ClinicalAlert,
@@ -285,6 +298,24 @@ def _payments(scope):
     if scope.patient is not None:
         return all_rows(Payment).filter(invoice__patient_id=scope.patient.pk)
     return all_rows(Payment).filter(clinic_id=scope.clinic.pk)
+
+
+def _invoice_items(scope):
+    if scope.patient is not None:
+        return InvoiceItem.objects.filter(invoice__patient_id=scope.patient.pk)
+    return InvoiceItem.objects.filter(invoice__clinic_id=scope.clinic.pk)
+
+
+def _refunds(scope):
+    if scope.patient is not None:
+        return all_rows(Refund).filter(invoice__patient_id=scope.patient.pk)
+    return all_rows(Refund).filter(clinic_id=scope.clinic.pk)
+
+
+def _invoice_records(scope):
+    if scope.patient is not None:
+        return InvoiceRecord.objects.filter(invoice__patient_id=scope.patient.pk)
+    return InvoiceRecord.objects.filter(clinic_id=scope.clinic.pk)
 
 
 def _conversations(scope):
@@ -575,10 +606,46 @@ ENTITIES: tuple[Entity, ...] = (
         fields=(
             'id', 'patient_id', 'frozen_patient_name', 'status', 'number', 'issued_at', 'total',
             'lines', 'voided_at', 'void_reason', 'created_by_id', 'frozen_created_by_name',
-            'deleted_at', *_timestamps(),
+            'issuer_id', 'series_id', 'invoice_type', 'issuer_snapshot', 'recipient_snapshot',
+            'base_total', 'vat_total', 'tax_breakdown', 'operation_date', 'rectifies_id',
+            'rectification_reason', 'deleted_at', *_timestamps(),
         ),
         clinic_only=('clinic_id',),
         queryset=_invoices,
+    ),
+    Entity(
+        name='invoice_items',
+        model=InvoiceItem,
+        # Líneas de borrador que no son procedimientos; las de una factura emitida
+        # ya están copiadas en `invoices.lines`.
+        fields=(
+            'id', 'invoice_id', 'product_id', 'description', 'quantity', 'unit_price',
+            'vat_rate', 'vat_exemption', *_timestamps(),
+        ),
+        queryset=_invoice_items,
+    ),
+    Entity(
+        name='refunds',
+        model=Refund,
+        fields=(
+            'id', 'invoice_id', 'payment_id', 'refund_number', 'frozen_receipt_number', 'amount',
+            'method', 'refunded_at', 'reason', 'created_by_id', 'frozen_created_by_name',
+            'deleted_at', *_timestamps(),
+        ),
+        clinic_only=('clinic_id',),
+        queryset=_refunds,
+    ),
+    Entity(
+        name='invoice_records',
+        model=InvoiceRecord,
+        # La cadena de registros con su huella: para comprobarla fuera de la aplicación.
+        fields=(
+            'id', 'invoice_id', 'record_type', 'sequence', 'issuer_tax_id', 'invoice_number',
+            'issue_date', 'invoice_type', 'vat_total', 'total', 'previous_hash', 'hash',
+            'generated_at', 'created_at',
+        ),
+        clinic_only=('clinic_id', 'issuer_id'),
+        queryset=_invoice_records,
     ),
     Entity(
         name='payments',
@@ -682,7 +749,7 @@ ENTITIES: tuple[Entity, ...] = (
         fields=(
             'id', 'clinic_id', 'category_id', 'name', 'description', 'duration_minutes',
             'duration_type', 'duration_max_minutes', 'price', 'price_type', 'price_max', 'color',
-            'is_active', *_timestamps(),
+            'is_active', 'vat_rate', 'vat_exemption', *_timestamps(),
         ),
         queryset=lambda scope: Service.objects.filter(clinic_id=scope.clinic.pk),
         scopes=(CLINIC,),
@@ -771,6 +838,47 @@ ENTITIES: tuple[Entity, ...] = (
         model=InvoiceSequence,
         fields=('id', 'clinic_id', 'year', 'last_value'),
         queryset=lambda scope: InvoiceSequence.objects.filter(clinic_id=scope.clinic.pk),
+        scopes=(CLINIC,),
+    ),
+    Entity(
+        name='fiscal_issuers',
+        model=FiscalIssuer,
+        fields=(
+            'id', 'clinic_id', 'legal_name', 'tax_id', 'address', 'postal_code', 'city', 'province',
+            'country', 'professional_id', 'invoice_note', 'is_default', 'deleted_at', *_timestamps(),
+        ),
+        queryset=lambda scope: all_rows(FiscalIssuer).filter(clinic_id=scope.clinic.pk),
+        scopes=(CLINIC,),
+    ),
+    Entity(
+        name='invoice_series',
+        model=InvoiceSeries,
+        fields=('id', 'clinic_id', 'issuer_id', 'kind', 'prefix', *_timestamps()),
+        queryset=lambda scope: InvoiceSeries.objects.filter(clinic_id=scope.clinic.pk),
+        scopes=(CLINIC,),
+    ),
+    Entity(
+        name='series_counters',
+        model=SeriesCounter,
+        fields=('id', 'series_id', 'year', 'last_value'),
+        queryset=lambda scope: SeriesCounter.objects.filter(series__clinic_id=scope.clinic.pk),
+        scopes=(CLINIC,),
+    ),
+    Entity(
+        name='refund_sequences',
+        model=RefundSequence,
+        fields=('id', 'clinic_id', 'year', 'last_value'),
+        queryset=lambda scope: RefundSequence.objects.filter(clinic_id=scope.clinic.pk),
+        scopes=(CLINIC,),
+    ),
+    Entity(
+        name='products',
+        model=Product,
+        fields=(
+            'id', 'clinic_id', 'name', 'price', 'vat_rate', 'vat_exemption', 'is_active',
+            'deleted_at', *_timestamps(),
+        ),
+        queryset=lambda scope: all_rows(Product).filter(clinic_id=scope.clinic.pk),
         scopes=(CLINIC,),
     ),
     Entity(

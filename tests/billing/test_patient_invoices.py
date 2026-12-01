@@ -338,12 +338,15 @@ class TestEachClinicKeepsItsOwnSeries:
     def test_the_counter_lives_per_clinic_and_year(
         self, clinic_a, patient_a, visit_a, service_a
     ):
+        # El contador vive en la serie ordinaria del emisor (base fiscal); el antiguo
+        # `InvoiceSequence` solo se conserva como historia.
+        from billing.models import SeriesCounter
+
         invoice = self._issue_for(clinic_a, patient_a, visit_a, service_a)
 
-        sequence = InvoiceSequence.objects.get(
-            clinic=clinic_a, year=invoice.issued_at.year
-        )
-        assert sequence.last_value == 1
+        counter = SeriesCounter.objects.get(series=invoice.series, year=invoice.issued_at.year)
+        assert counter.last_value == 1
+        assert invoice.series.issuer.clinic == clinic_a
 
     def test_the_same_number_cannot_repeat_within_a_clinic(
         self, clinic_a, patient_a, issued_invoice_a

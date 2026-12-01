@@ -21,6 +21,7 @@ from django.db import models, transaction
 from django.db.models import (
     Case,
     DecimalField,
+    Exists,
     F,
     OuterRef,
     Subquery,
@@ -87,7 +88,7 @@ class PatientInvoiceQuerySet(SoftDeleteQuerySet):
         Es idempotente a propósito: lo llaman el listado, `invoice_kpis()` y el
         filtro de cobro, y los tres pueden coincidir sobre el mismo queryset.
         """
-        from billing.models import Payment
+        from billing.models import Payment, Refund
 
         if 'amount_collected' in self.query.annotations:
             return self
@@ -100,14 +101,31 @@ class PatientInvoiceQuerySet(SoftDeleteQuerySet):
             .annotate(collected=Sum('amount'))
             .values('collected')
         )
+        # Lo devuelto resta: cobrado = cobros − devoluciones (mismo patrón, sin JOIN).
+        refunded = (
+            Refund.objects
+            .filter(invoice=OuterRef('pk'))
+            .values('invoice')
+            .annotate(refunded=Sum('amount'))
+            .values('refunded')
+        )
+        rectified = model.objects.filter(rectifies=OuterRef('pk'), status=model.Status.ISSUED)
         return self.annotate(
             amount_collected=Coalesce(
                 Subquery(collected, output_field=_MONEY),
                 Value(Decimal('0.00')),
                 output_field=_MONEY,
+            ) - Coalesce(
+                Subquery(refunded, output_field=_MONEY),
+                Value(Decimal('0.00')),
+                output_field=_MONEY,
             ),
+            is_rectified_flag=Exists(rectified),
         ).annotate(
             payment_state=Case(
+                # Una rectificativa no se cobra y una rectificada ya no se debe.
+                When(invoice_type__in=['R4', 'R5'], then=Value(model.PaymentState.PAID)),
+                When(is_rectified_flag=True, then=Value(model.PaymentState.PAID)),
                 When(
                     amount_collected__lte=Decimal('0.00'),
                     then=Value(model.PaymentState.UNPAID),

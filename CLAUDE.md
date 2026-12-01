@@ -45,7 +45,7 @@ python manage.py runserver    # Uses config.settings.dev by default
 | `services` | Service catalog per clinic |
 | `appointments` | Appointment lifecycle, WebSocket signals, token-based public actions |
 | `notifications` | Celery beat tasks for reminder dispatch; WhatsApp reminders/notices; **panel notifications** (`Notification`, `NotificationPreference`, `PushSubscription`, see «Notificaciones del panel») |
-| `billing` | `Subscription` (planes de la clínica) y `PatientInvoice`: factura de paciente que agrupa `PerformedProcedure`. Borrador editable; al emitir copia sus líneas (`lines`), congela `total`, toma número de la serie de su clínica (`InvoiceSequence`) y no vuelve a mirar los procedimientos. No se corrige: se anula (`void()`) y se emite otra. **Emitir y anular son solo de administradores** (`ClinicAdminRequiredMixin`: gastan número de la serie y no se deshacen); el staff prepara borradores, los lee y **cobra** (el cobro no cierra nada y queda a nombre de quien lo registra). Las series cuentan el año en la zona de la clínica (`billing.managers.series_year`), y un cobro no puede fecharse en el futuro ni en un día anterior a la emisión |
+| `billing` | `Subscription` (planes de la clínica), base fiscal (`FiscalIssuer`, series, IVA, `Product`, `Refund`, `InvoiceRecord`; ver «Base fiscal de las facturas») y `PatientInvoice`: factura de paciente que agrupa `PerformedProcedure`. Borrador editable; al emitir copia sus líneas (`lines`, con su IVA), congela `total` y el desglose, toma número de la serie de su emisor y no vuelve a mirar los procedimientos. No se corrige: se rectifica (`rectify()`) o, si no debió emitirse, se anula (`void()`). **Emitir y anular son solo de administradores** (`ClinicAdminRequiredMixin`: gastan número de la serie y no se deshacen); el staff prepara borradores, los lee y **cobra** (el cobro no cierra nada y queda a nombre de quien lo registra). Las series cuentan el año en la zona de la clínica (`billing.managers.series_year`), y un cobro no puede fecharse en el futuro ni en un día anterior a la emisión |
 | `agent` | WhatsApp bot state: `AgentMemory` (contexto del LLM), `ConversationSession` (hilo), `ChatMessage` (historial append-only, auditado), `ChatAttachment` (foto/nota de voz del paciente, irremplazable), `WorkflowError`, `AgentProfile` (personalidad del agente por clínica) |
 | `knowledge` | Clinic knowledge base: `ClinicKnowledgeBase`, `ClinicInfoQuery`, `ClinicInfoCache` |
 | `audit` | Append-only audit trail: `ChangeLog` (writes, via signals) and `AccessLog` (reads, instrumented per view) |
@@ -377,11 +377,47 @@ Panel map (namespace in brackets):
 | `/chats/` (`agent`) | `agente/`, `lista/`, `adjuntos/<uuid>/`, `<uuid>/` (`mensajes/`, `enviar/`, `escribiendo/`, `modo/`) |
 | `/agente/` (`agent_settings`, admins only) | test chat at the root («Chat»), `probar/enviar/`, `personalidad/`, `plantillas/` (+ `nueva/`, `sincronizar/`, `<pk>/` with `enviar/`, `duplicar/`, `eliminar/`), `configuracion/` (Meta credentials + webhook, two forms told apart by a hidden `form` field) — views in `agent/settings_views.py` and `agent/template_views.py` |
 | `/notificaciones/` (`notifications`) | `` (listado), `contador/`, `recientes/`, `leer-todas/`, `preferencias/`, `push/suscribir/`, `push/baja/`, `<id>/abrir|leer|descartar/`; además `/sw.js` y `/manifest.webmanifest` en la raíz |
-| `/facturacion/` (`billing`) | `nueva/`, `pendientes/`, `<pk>/` (`emitir/`, `anular/`, `cobrar/`, `procedimientos/`, `eliminar/`) |
+| `/facturacion/` (`billing`) | `nueva/`, `pendientes/`, `<pk>/` (`emitir/`, `anular/`, `rectificar/`, `cobrar/`, `cobros/<id>/devolver/`, `procedimientos/`, `lineas/` (+ `<id>/quitar/`), `emisor/`, `eliminar/`), `datos-fiscales/` (+ `nuevo/`, `<id>/`, `<id>/por-defecto/`; admins), `productos/` (+ `nuevo/`, `<id>/`, `<id>/eliminar/`) |
 | `/compras/` (`purchases`) | `` (bandeja: por revisar / confirmados / todos; `?uninvoiced=1` albaranes sin factura), `subir/`, `<id>/` (revisión), `<id>/archivo/`, `<id>/releer/`, `<id>/reabrir/`, `<id>/eliminar/`, `pedidos/` (+ `nuevo/`, `<id>/`, `<id>/editar/`, `<id>/imprimir/`, `<id>/enviado|recibido|reabrir|cancelar|eliminar/`), `libro/` (+ `csv/`; `?year=&part=T1…T4|1…12|`), `proveedores/` (+ `nuevo/`, `<id>/editar/`, `<id>/eliminar/`) |
 | `/exportaciones/` (`exports`, admins only) | `` (historial), `paciente/<id>/crear/` (POST), `clinica/crear/` (contraseña + 2FA), `<uuid>/descargar/` |
 | `/clinico/` (`clinical`) | `procedimientos/` (listado global) + `nuevo/`, `<id>/` (detalle), `visitas/` (listado global) + `nueva/` (elegir paciente) + `<id>/` (detalle), `adjuntos/<uuid>/`, `consentimientos/<uuid>/firma/` |
 | `/ficha/` (`intake`, **public, no session**) | `<token>/` (the patient's form), `gracias/` — views in `clinical/public_views.py` |
+
+### Base fiscal de las facturas a pacientes (`billing`, preparada para Verifactu)
+
+Todo lo que una factura española tiene que llevar, y el registro encadenado que pide Verifactu (sin enviarlo
+aún). Reglas:
+
+- **Emisor fiscal (`FiscalIssuer`)**: nombre fiscal, NIF y domicilio; por defecto uno por clínica, creado con los
+  datos de la clínica (`default_for`). Puede haber más (un autónomo que factura con su NIF): se elige en el
+  borrador. **Sin nombre, NIF, dirección, CP y población no se emite** (`FiscalDataMissing`). «Facturación → Datos
+  fiscales», solo admins.
+- **Series por emisor (`InvoiceSeries` + `SeriesCounter`)**: ordinaria (`F`) y rectificativas (`R`),
+  `{prefijo}-{año}-{00001}`, prefijos únicos por clínica (el segundo emisor toma `F2`/`R2` o los que elija). El
+  prefijo de una serie que ya numeró no se cambia. La migración `0007` pasó el contador de `InvoiceSequence` a la
+  serie `F`: la numeración siguió sin saltos (`InvoiceSequence` queda como historia).
+- **IVA por línea (`billing/taxes.py`)**: los precios son **finales, IVA incluido**; base y cuota se sacan al emitir
+  (`split_gross`, la cuota por diferencia: base + cuota = importe). Servicios: `vat_rate`/`vat_exemption`, por defecto
+  exento E1 (art. 20.Uno.3º LIVA, asistencia sanitaria); se leen **al emitir** y la factura los congela. `Product`
+  (catálogo de venta) e `InvoiceItem` (producto o concepto libre en un borrador). Tipo 0 exige exención; con tipo,
+  sin exención. Los tipos de los productos los decide el asesor de la clínica.
+- **Al emitir** se congelan además: tipo (`F1` completa si el paciente tiene NIF/NIE/pasaporte; `F2` simplificada si
+  no, **solo hasta 400 €** — si no, `RecipientDataRequired`), copia del emisor y del destinatario, desglose por tipo
+  (`tax_breakdown`), `base_total`/`vat_total` y la fecha de operación si difiere. Las facturas anteriores a la base
+  fiscal (tipo vacío) se leen como estaban.
+- **Corregir: rectificativa, no anular-y-reemitir.** `rectify(reason)` emite una `R4` (o `R5` si la original era
+  simplificada) por diferencias, con las líneas en negativo, número de la serie `R` y `rectifies` a la original, que
+  sigue emitida y queda rectificada (no se cobra ni se debe; en métricas suman cero). Libera los procedimientos.
+  `void()` queda para lo que **no debió emitirse** (deja registro de anulación). Ninguna de las dos con dinero
+  cobrado: antes se devuelve.
+- **Devoluciones (`Refund`, `Payment.refund()`)**: numeradas `D-AAAA-NNNNN`, congeladas, nunca más de lo que entró con
+  ese cobro. Cobrado = cobros − devoluciones (también en `with_collection()`). Rectificar y devolver son de admins.
+- **Registro encadenado (`InvoiceRecord`, `billing/verifactu.py`)**: cada emisión (alta) y anulación añade un registro
+  con la huella SHA-256 del anterior del mismo emisor, con la cadena de campos de la especificación de la AEAT. Solo
+  inserción: `save()`/`delete()` y trigger de PostgreSQL (`0007`). `verify_chain()` la comprueba (se ve en Datos
+  fiscales). **No se envía a la AEAT**: antes de activarlo hay que contrastar la huella con los ejemplos oficiales,
+  añadir el QR, el registro de eventos y la declaración responsable del fabricante.
+- **Pendiente:** PDF con QR y envío al paciente (B), libro de facturas emitidas, envío a la AEAT.
 
 ### Exportación de datos (`exports`)
 
@@ -435,9 +471,9 @@ vez), Claude los lee y quedan **por revisar** con el archivo al lado. Reglas:
   van como `sensitive` en la auditoría; `ExtractionRun` no guarda contenido ni respuesta, solo metadatos. Anthropic
   debe figurar como encargado del tratamiento de la clínica.
 - **Acceso:** cualquier usuario con clínica (staff y admins); otra clínica es 404; sin API REST, el agente no llega.
-  En la barra lateral, «Facturación» es un grupo desplegable (como «Configuración») con Facturas, Compras, Pedidos
-  y Proveedores y Libro de compras; cada uno tiene su `section` (`billing`, `purchases`, `purchase_orders`,
-  `suppliers`, `purchase_ledger`).
+  En la barra lateral, «Facturación» es un grupo desplegable (como «Configuración») con Facturas, Productos, Datos
+  fiscales (admins), Compras, Pedidos, Proveedores y Libro de compras; cada uno tiene su `section` (`billing`, `purchases`, `purchase_orders`,
+  `suppliers`, `purchase_ledger`; y `products`, `fiscal`).
 - **Sin `ANTHROPIC_API_KEY`** todo funciona salvo la lectura: el documento queda `failed` y se rellena a mano.
 - **Coste:** `ExtractionRun.cost_usd` (estimado con `purchases/extraction/pricing.py`) por clínica, en el admin. Haiku
   cobra más por encima de 100K tokens de entrada: por eso `EXTRACTION_MAX_PAGES` (20).

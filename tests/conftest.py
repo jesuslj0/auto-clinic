@@ -30,11 +30,17 @@ from services.models import Service
 # Clinic fixtures
 # ---------------------------------------------------------------------------
 
+# Con datos fiscales completos (NIF, dirección): sin ellos no se puede emitir una
+# factura (`FiscalIssuer.missing_fields`), y la mayoría de pruebas de facturación emiten.
 @pytest.fixture
 def clinic_a(db):
     return Clinic.objects.create(
         clinic_id="clinic-alpha",
         name="Clinic Alpha",
+        nif="B11111119",
+        address="Calle Mayor 1",
+        postal_code="28001",
+        city="Madrid",
     )
 
 
@@ -43,6 +49,10 @@ def clinic_b(db):
     return Clinic.objects.create(
         clinic_id="clinic-beta",
         name="Clinic Beta",
+        nif="B22222228",
+        address="Calle Real 2",
+        postal_code="08001",
+        city="Barcelona",
     )
 
 

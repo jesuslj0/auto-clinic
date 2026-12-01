@@ -19,14 +19,19 @@ from audit.mixins import AccessLogMixin
 from audit.models import AccessLog
 from billing.exceptions import (
     EmptyInvoice,
+    FiscalDataMissing,
     InvoiceFrozen,
     InvoiceHasPayments,
     InvoiceNotDraft,
     InvoiceNotIssued,
     InvoiceNotPayable,
+    InvoiceNotRectifiable,
     Overpayment,
     PaymentFrozen,
+    RecipientDataRequired,
+    RefundTooLarge,
 )
+from billing.taxes import Exemption, breakdown
 from billing.filters import (
     COLLECTION_PENDING,
     InvoiceFilters,
@@ -314,7 +319,8 @@ class PatientInvoiceCreateView(
                 invoice.add_procedure(procedure)
             if form.cleaned_data.get('issue_now'):
                 invoice.issue()
-        except (DjangoValidationError, EmptyInvoice, InvoiceNotDraft) as exc:
+        except (DjangoValidationError, EmptyInvoice, InvoiceNotDraft, FiscalDataMissing,
+                RecipientDataRequired) as exc:
             # La transacción se deshace sola al propagar; aquí solo se traduce el
             # error de dominio a algo que el formulario pueda enseñar.
             form.add_error(None, _domain_message(exc))
@@ -415,10 +421,21 @@ class PatientInvoiceDetailView(
         context['void_form'] = InvoiceVoidForm()
         context['payment_form'] = PaymentForm()
         context['payment_methods'] = Payment.Method.choices
+        context['exemption_legends'] = Exemption.LEGEND
         if invoice.is_draft:
+            from billing.forms import InvoiceItemForm
+            from billing.models import FiscalIssuer
+
             context['procedures'] = list(
                 invoice.procedures.order_by('performed_at', 'id')
             )
+            context['items'] = list(invoice.items.all())
+            context['item_form'] = InvoiceItemForm(clinic=invoice.clinic)
+            context['current_issuer'] = invoice.issuer or FiscalIssuer.default_for(invoice.clinic)
+            context['issuers'] = list(FiscalIssuer.objects.filter(clinic=invoice.clinic))
+            preview = invoice.draft_lines()
+            context['preview_breakdown'] = breakdown(preview) if preview else []
+            context['can_issue'] = bool(preview)
             context['pending_procedures'] = list(
                 pending_for_patient(self.request.user, invoice.patient)
             )
@@ -434,7 +451,8 @@ class PatientInvoiceDetailView(
             # profesional que ya no existe. Por eso tampoco hay
             # `select_related('created_by')` aquí: no haría falta y además
             # invitaría a tocar el objeto en vez de la copia congelada.
-            context['payments'] = list(invoice.payments.chronological())
+            context['payments'] = list(invoice.payments.chronological().prefetch_related('refunds'))
+            context['rectification'] = invoice.rectification if invoice.is_issued else None
         return context
 
 
@@ -505,7 +523,8 @@ class InvoiceActionMixin(InvoiceScopedMixin, LoginRequiredMixin, SingleObjectMix
         except (
             DjangoValidationError, EmptyInvoice, InvoiceNotDraft, InvoiceNotIssued,
             InvoiceHasPayments, InvoiceFrozen, InvoiceNotPayable, Overpayment,
-            PaymentFrozen, ProtectedRecordError,
+            PaymentFrozen, ProtectedRecordError, FiscalDataMissing, RecipientDataRequired,
+            InvoiceNotRectifiable, RefundTooLarge,
         ) as exc:
             messages.error(request, _domain_message(exc))
             return self.back(request)
