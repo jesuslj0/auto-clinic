@@ -147,6 +147,7 @@ su número y su estado.
                     {% if procedure.visit.appointment_id %}
                     <a href="{% url 'core:dashboard-manage-appointment' procedure.visit.appointment_id %}" class="font-medium text-brand-fg hover:underline">Ver cita</a>
                     {% endif %}
+                    <a href="{% url 'clinical:procedure-detail' procedure.pk %}" class="ml-auto font-semibold text-brand-fg hover:underline">Ver detalle</a>
                 </p>
             </article>
             {% endwith %}
@@ -176,6 +177,7 @@ su número y su estado.
                         <th scope="col" class="whitespace-nowrap px-6 py-4 font-semibold">Cita</th>
                         <th scope="col" class="whitespace-nowrap px-6 py-4 font-semibold">Factura</th>
                         <th scope="col" class="w-px whitespace-nowrap px-6 py-4 text-right font-semibold">Importe</th>
+                        <th scope="col" class="w-px px-4 py-4"><span class="sr-only">Detalle</span></th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-line bg-surface">
@@ -211,11 +213,15 @@ su número y su estado.
                             {% endif %}
                         </td>
                         <td class="whitespace-nowrap px-6 py-4 text-right font-semibold tabular-nums text-content">{{ procedure.frozen_price|euros }}</td>
+                        <td class="whitespace-nowrap px-4 py-3 text-right">
+                            <a href="{% url 'clinical:procedure-detail' procedure.pk %}" class="btn-secondary px-3 py-1.5 text-xs"
+                               aria-label="Ver el detalle de {{ procedure.frozen_service_name }} de {{ patient }}">Ver</a>
+                        </td>
                     </tr>
                     {% endwith %}
                     {% empty %}
                     <tr>
-                        <td colspan="8" class="px-6 py-12 text-center text-sm text-content-subtle">No hay procedimientos que coincidan con los filtros seleccionados.</td>
+                        <td colspan="9" class="px-6 py-12 text-center text-sm text-content-subtle">No hay procedimientos que coincidan con los filtros seleccionados.</td>
                     </tr>
                     {% endfor %}
                 </tbody>

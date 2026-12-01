@@ -247,3 +247,11 @@ class TestNewProcedureButton:
 
     def test_picker_requires_login(self, client):
         assert client.get(NEW_URL).status_code == 302
+
+
+@pytest.mark.django_db
+def test_cada_fila_tiene_boton_al_detalle(panel_client, procedure_a):
+    html = panel_client.get(URL + '?desde=&hasta=').content.decode()
+    detail = reverse('clinical:procedure-detail', args=[procedure_a.pk])
+    assert f'href="{detail}" class="btn-secondary' in html          # escritorio: botón «Ver»
+    assert 'Ver detalle</a>' in html                                # móvil
