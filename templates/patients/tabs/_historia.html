@@ -124,6 +124,7 @@ vistas tras guardar, para no perder el sitio en una historia larga.
                             </p>
                             <p class="mt-0.5 text-xs text-content-subtle">
                                 Atendió {{ visit.professional.display_name }}
+                                · <a href="{% url 'clinical:visit-detail' visit.pk %}" class="font-medium text-brand-fg hover:opacity-80">ver detalle</a>
                                 {% if visit.appointment_id %}
                                 · <a href="{% url 'core:dashboard-manage-appointment' visit.appointment_id %}" class="font-medium text-brand-fg hover:opacity-80">ver la cita</a>
                                 {% endif %}

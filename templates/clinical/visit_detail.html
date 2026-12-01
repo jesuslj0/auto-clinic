@@ -1,0 +1,135 @@
+{% extends 'base.html' %}
+{% load billing_extras %}
+
+{% block title %}Visita del {{ visit.occurred_at|date:"j M Y" }} · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
+{% block page_heading %}Visita{% endblock %}
+{% block page_subheading %}
+<p class="truncate text-xs text-content-subtle sm:text-sm">{{ patient }} · {{ visit.occurred_at|date:"j M Y" }} a las {{ visit.occurred_at|date:"H:i" }}</p>
+{% endblock %}
+
+{% block page_actions %}
+<a href="{% url 'clinical:visit-list' %}" class="btn-secondary max-sm:px-3" aria-label="Volver a las visitas">
+    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
+    </svg>
+    <span class="hidden sm:inline">Visitas</span>
+</a>
+{% endblock %}
+
+{% block content %}
+{% comment %}
+Detalle de una visita. Lee datos clínicos, así que la vista registra `AccessLog` a nombre
+del paciente; ver `VisitDetailView`. De cada nota solo se pinta una línea: la nota entera
+se lee en su propia pantalla. Los importes son los congelados de cada procedimiento.
+{% endcomment %}
+<div class="mx-auto max-w-4xl space-y-6">
+
+    {# --- Datos de la visita ------------------------------------------------ #}
+    <section class="rounded-3xl bg-surface p-6 shadow-soft ring-1 ring-line">
+        <dl class="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
+            <div>
+                <dt class="text-xs font-medium uppercase tracking-wide text-content-faint">Paciente</dt>
+                <dd class="mt-1 font-medium text-content">
+                    <a href="{% url 'patients:detail' patient.pk %}" class="hover:text-brand-fg">{{ patient }}</a>
+                </dd>
+            </div>
+            <div>
+                <dt class="text-xs font-medium uppercase tracking-wide text-content-faint">Fecha</dt>
+                <dd class="mt-1 text-content">{{ visit.occurred_at|date:"j \d\e F \d\e Y" }} · {{ visit.occurred_at|date:"H:i" }}</dd>
+            </div>
+            <div>
+                <dt class="text-xs font-medium uppercase tracking-wide text-content-faint">Atendió</dt>
+                <dd class="mt-1 text-content">{{ visit.professional.display_name }}</dd>
+            </div>
+            <div>
+                <dt class="text-xs font-medium uppercase tracking-wide text-content-faint">Cita</dt>
+                <dd class="mt-1 text-content">
+                    {% if visit.appointment_id %}
+                    <a href="{% url 'core:dashboard-manage-appointment' visit.appointment_id %}" class="text-brand-fg hover:underline">Ver la cita</a>
+                    {% else %}
+                    <span class="text-content-subtle">Sin cita asociada</span>
+                    {% endif %}
+                </dd>
+            </div>
+            <div class="sm:col-span-2">
+                <dt class="text-xs font-medium uppercase tracking-wide text-content-faint">Episodio</dt>
+                <dd class="mt-1 text-content">
+                    <a href="{% url 'patients:tab-history' patient.pk %}#visita-{{ visit.pk }}" class="hover:text-brand-fg">{{ episode.reason|default:"Sin motivo indicado" }}</a>
+                    <span class="ml-1 text-xs text-content-subtle">
+                        · abierto el {{ episode.opened_at|date:"d/m/Y" }}{% if episode.status != 'open' %} · cerrado{% endif %}
+                    </span>
+                </dd>
+            </div>
+        </dl>
+        <div class="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4 text-sm">
+            <a href="{% url 'patients:tab-history' patient.pk %}#visita-{{ visit.pk }}" class="btn-secondary">Ver en la historia</a>
+            {% if not has_signed %}
+            <a href="{% url 'patients:visit-edit' patient.pk visit.pk %}" class="btn-secondary">Editar visita</a>
+            {% endif %}
+            {% if episode.status == 'open' %}
+            <a href="{% url 'patients:note-create' patient.pk visit.pk %}" class="btn-secondary">Añadir nota</a>
+            {% endif %}
+            {% if visit.appointment_id %}
+            <a href="{% url 'appointments:procedure-create' visit.appointment_id %}" class="btn-primary">Añadir procedimiento</a>
+            {% endif %}
+        </div>
+    </section>
+
+    {# --- Notas ------------------------------------------------------------- #}
+    <section class="overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+        <h2 class="border-b border-line px-6 py-4 text-sm font-semibold text-content">Notas clínicas</h2>
+        {% if notes %}
+        <ul class="divide-y divide-line">
+            {% for note in notes %}
+            <li>
+                <a href="{% url 'patients:note-detail' patient.pk note.pk %}"
+                   class="flex flex-col gap-1 px-6 py-3 transition hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 sm:flex-row sm:items-center sm:justify-between">
+                    <span class="min-w-0 truncate text-sm text-content-muted">{{ note.preview|default:"Nota sin contenido" }}</span>
+                    <span class="flex flex-shrink-0 flex-wrap items-center gap-2 text-xs">
+                        {% if note.status == 'signed' %}
+                        <span class="inline-flex items-center rounded-full bg-success-soft px-2.5 py-0.5 font-semibold text-success ring-1 ring-success-line">Firmada</span>
+                        <span class="text-content-subtle">{{ note.signed_by.display_name }} · {{ note.signed_at|date:"d/m/Y" }}{% if note.addenda_count %} · {{ note.addenda_count }} adenda{{ note.addenda_count|pluralize }}{% endif %}</span>
+                        {% else %}
+                        <span class="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-0.5 font-semibold text-warning ring-1 ring-warning-line">Borrador</span>
+                        {% endif %}
+                    </span>
+                </a>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="px-6 py-8 text-center text-sm text-content-subtle">Esta visita aún no tiene nota.</p>
+        {% endif %}
+    </section>
+
+    {# --- Procedimientos ---------------------------------------------------- #}
+    <section class="overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+        <h2 class="border-b border-line px-6 py-4 text-sm font-semibold text-content">Procedimientos</h2>
+        {% if procedures %}
+        <ul class="divide-y divide-line">
+            {% for procedure in procedures %}
+            <li>
+                <a href="{% url 'clinical:procedure-detail' procedure.pk %}"
+                   class="flex items-start justify-between gap-4 px-6 py-3 transition hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                    <span class="min-w-0">
+                        <span class="block break-words text-sm font-medium text-content">{{ procedure.frozen_service_name }}</span>
+                        <span class="block text-xs text-content-subtle">
+                            {{ procedure.get_affected_zone_display|default:"Sin zona indicada" }}{% if procedure.laterality %} · {{ procedure.get_laterality_display }}{% endif %}
+                            · {% if procedure.invoice_id %}{{ procedure.invoice.number|default:"Factura en borrador" }}{% else %}Sin facturar{% endif %}
+                        </span>
+                    </span>
+                    <span class="flex-shrink-0 text-sm font-semibold tabular-nums text-content">{{ procedure.frozen_price|euros }}</span>
+                </a>
+            </li>
+            {% endfor %}
+        </ul>
+        <p class="flex items-center justify-between border-t border-line bg-muted px-6 py-3 text-sm">
+            <span class="font-medium text-content-muted">Total</span>
+            <span class="font-semibold tabular-nums text-content">{{ procedures_total|euros }}</span>
+        </p>
+        {% else %}
+        <p class="px-6 py-8 text-center text-sm text-content-subtle">Esta visita aún no tiene procedimientos registrados.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

@@ -7,29 +7,32 @@ token `Api-Key` del agente no autentica aquí, y aunque autenticara,
 `can_view_patient()` lo rechaza explícitamente.
 """
 from datetime import timedelta
+from decimal import Decimal
 from urllib.parse import urlencode
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.urls import reverse
 from django.utils import timezone
 from django.views import View
-from django.views.generic import ListView
+from django.views.generic import DetailView, ListView
 
 from appointments.filters import UNRECORDED_WINDOW_DAYS, completed_without_procedure
 from appointments.models import Appointment, Professional
 from audit.mixins import AccessLogMixin
 from billing.filters import scope_to_clinic
 from clinical.attachments import log_attachment_download, signed_url_for
-from clinical.models import LesionAttachment, SignedConsent
+from clinical.models import ClinicalNote, LesionAttachment, SignedConsent
 from clinical.procedure_list import (
     BILLING_CHOICES,
     ProcedureFilters,
     procedure_totals,
     procedures_for,
 )
+from clinical.soap import preview_for
+from clinical.visit_list import VisitFilters, visits_for
 from patients.models import Patient
 from services.models import Service
 
@@ -194,6 +197,15 @@ class ProcedurePatientPickerView(AccessLogMixin, LoginRequiredMixin, ListView):
     context_object_name = 'patients'
     paginate_by = 10
 
+    #: Lo que cambia entre «Nuevo procedimiento» y «Nueva visita» (ver `VisitPatientPickerView`):
+    #: el texto, a dónde lleva cada paciente y de dónde se cancela.
+    section = 'procedures'
+    page_title = 'Nuevo procedimiento'
+    question = '¿A qué paciente se le ha hecho?'
+    hint = 'Busca por nombre, apellidos o teléfono. Si viene de una cita, es más cómodo registrarlo desde la propia cita.'
+    target_url_name = 'patients:procedure-create'
+    cancel_url_name = 'clinical:procedure-list'
+
     def get_queryset(self):
         self.q = self.request.GET.get('q', '').strip()[:100]
         queryset = scope_to_clinic(Patient.objects.all(), self.request.user)
@@ -208,8 +220,166 @@ class ProcedurePatientPickerView(AccessLogMixin, LoginRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context.update({
-            'section': 'procedures',
+            'section': self.section,
+            'page_title': self.page_title,
+            'question': self.question,
+            'hint': self.hint,
+            'target_url_name': self.target_url_name,
+            'cancel_url': reverse(self.cancel_url_name),
             'q': self.q,
             'query_base': urlencode({'q': self.q}) if self.q else '',
+        })
+        return context
+
+
+class VisitPatientPickerView(ProcedurePatientPickerView):
+    """Primer paso de «Nueva visita» desde el listado global: elegir paciente.
+
+    El paso 2 es `patients:visit-new`, que pregunta el episodio (uno abierto o uno nuevo),
+    quién atendió y cuándo. Misma búsqueda, mismo aislamiento y mismo `AccessLog` que el
+    selector de procedimientos.
+    """
+
+    section = 'visits'
+    page_title = 'Nueva visita'
+    question = '¿A qué paciente se le ha atendido?'
+    hint = 'Busca por nombre, apellidos o teléfono. Si viene de una cita, es más cómodo abrir la visita desde la propia cita.'
+    target_url_name = 'patients:visit-new'
+    cancel_url_name = 'clinical:visit-list'
+
+
+class VisitListView(AccessLogMixin, LoginRequiredMixin, ListView):
+    """Listado global de visitas: cada encuentro clínico que ocurrió en la clínica.
+
+    Es la vista transversal de lo que la pestaña «Historia» de cada paciente enseña
+    por separado: qué visitas hubo en un periodo, quién las atendió y cuáles quedaron
+    sin nota o con la nota por firmar. De cada una se ve cuántos procedimientos tiene
+    y por cuánto (el importe congelado, nunca el catálogo).
+
+    **Lee datos clínicos, así que registra `AccessLog`** (un listado, o una búsqueda
+    cuando llega `q`). Del contenido de las notas no se enseña nada aquí: solo su
+    recuento y si están firmadas. Vista de sesión, sin API y vedada al `Api-Key` del agente.
+    """
+
+    template_name = 'clinical/visit_list.html'
+    context_object_name = 'visits'
+    paginate_by = 20
+
+    def get_queryset(self):
+        self.filters = VisitFilters.from_query(self.request.GET)
+        queryset = self.filters.apply(visits_for(self.request.user)).select_related(
+            'episode__history__patient', 'professional__user', 'appointment',
+        )
+        return self.filters.order(queryset)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        filters = self.filters
+
+        professionals = scope_to_clinic(
+            Professional.objects.select_related('user'), user
+        ).order_by('user__first_name', 'user__last_name')
+
+        # Paciente fijado: se enseña su nombre para poder quitarlo. Sale de las
+        # visitas que el usuario ya puede ver, no de `Patient`.
+        patient = None
+        if filters.patient:
+            first = visits_for(user).filter(
+                episode__history__patient_id=filters.patient
+            ).select_related('episode__history__patient').first()
+            patient = first.episode.history.patient if first else None
+        clear_patient_query = urlencode({
+            key: value for key, value in filters.as_params().items() if key != 'paciente'
+        })
+
+        context.update({
+            'section': 'visits',
+            'filters': filters,
+            'filter_patient': patient,
+            'clear_patient_query': clear_patient_query,
+            'professionals': professionals,
+            'query_base': urlencode(filters.as_params()),
+            'sort_query': urlencode(filters.toggled().as_params()),
+        })
+        return context
+
+
+class VisitDetailView(AccessLogMixin, LoginRequiredMixin, DetailView):
+    """Una visita: de quién, cuándo, con qué nota y qué procedimientos.
+
+    Acotada a la clínica del usuario por `visits_for` (otra clínica, 404). Del texto
+    de cada nota solo se enseña una línea —la nota entera se lee en su pantalla, con
+    su propio `AccessLog`—, igual que la pestaña «Historia». La lectura se registra a
+    nombre del paciente.
+    """
+
+    template_name = 'clinical/visit_detail.html'
+    context_object_name = 'visit'
+
+    def get_queryset(self):
+        return visits_for(self.request.user).select_related(
+            'episode__history__patient', 'episode__responsible_professional__user',
+            'professional__user', 'appointment__service',
+        )
+
+    def get_access_patient(self):
+        return self.object.episode.history.patient
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        visit = self.object
+        patient = visit.episode.history.patient
+
+        notes = list(
+            visit.notes.select_related('signed_by__user')
+            .annotate(addenda_count=Count('addenda'))
+            .order_by('created_at', 'id')
+        )
+        for note in notes:
+            note.preview = preview_for(note)
+        procedures = list(visit.procedures.select_related('invoice').order_by('performed_at', 'id'))
+
+        context.update({
+            'section': 'visits',
+            'patient': patient,
+            'episode': visit.episode,
+            'notes': notes,
+            'has_signed': any(n.status == ClinicalNote.Status.SIGNED for n in notes),
+            'procedures': procedures,
+            'procedures_total': sum((p.frozen_price for p in procedures), Decimal('0.00')),
+        })
+        return context
+
+
+class ProcedureDetailView(AccessLogMixin, LoginRequiredMixin, DetailView):
+    """Un procedimiento realizado, con lo que quedó congelado el día que se hizo.
+
+    Se enseña el nombre y el importe **congelados**, nunca el catálogo (que puede
+    haber cambiado o haberse retirado). Solo lectura: un importe registrado no se
+    corrige, se da de baja el procedimiento y se registra otro. Acotado a la clínica
+    del usuario por `procedures_for` (otra clínica, o dado de baja, 404). La lectura
+    se registra a nombre del paciente.
+    """
+
+    template_name = 'clinical/procedure_detail.html'
+    context_object_name = 'procedure'
+
+    def get_queryset(self):
+        return procedures_for(self.request.user).select_related(
+            'visit__episode__history__patient', 'visit__professional__user',
+            'visit__appointment', 'created_by__user', 'invoice',
+        )
+
+    def get_access_patient(self):
+        return self.object.visit.episode.history.patient
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        procedure = self.object
+        context.update({
+            'section': 'procedures',
+            'patient': procedure.visit.episode.history.patient,
+            'visit': procedure.visit,
         })
         return context

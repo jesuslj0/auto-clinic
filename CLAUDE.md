@@ -149,6 +149,19 @@ touching it — see `clinical/README.md` for the full picture:
   copies the catalogue, and a variable-price service always needs one (per line). Lines share episode,
   visit and date, and `record_procedures()` saves them in one transaction. The appointment itself still
   has a single `service` (scheduling); multi-service *appointments* are not built.
+- **Visit list and detail pages (`clinical:visit-list`, `visit-detail`, `procedure-detail`).** Read-only,
+  session-only, all three log `AccessLog` (detail pages in the patient's name; a 404 logs nothing) and are
+  scoped to the user's clinic by `visits_for()` / `procedures_for()` (soft-deleted episode/history/visit/
+  procedure → 404). The list takes the same filters as the procedure list (current month by default,
+  professional, patient, name; `clinical/visit_list.py`); the per-visit note/procedure counts and total are
+  **subqueries**, because a `Count`/`Sum` over both child joins at once would multiply the amount. Of a note
+  the visit page shows one line (`preview_for`) and its status, never the full text. The procedure page shows
+  `frozen_*` only, never the catalogue, and has no edit/delete (a recorded amount is corrected by voiding
+  the procedure and recording another). Reached from the sidebar («Visitas»), the history tab, the global
+  procedure list and the patient's procedures tab. **«Nueva visita» from the list** is two steps like «Nuevo
+  procedimiento»: `clinical:visit-new` (patient picker, shares `ProcedurePatientPickerView` through class
+  attributes) → `patients:visit-new` (`VisitStartForm`: open episode or new one with its reason, professional,
+  date; the new episode and the visit are saved in one transaction; «Guardar y escribir la nota» goes on to the note).
 - **Alerts derive from the anamnesis by `Question.code`, never by text or
   order.** Rules live as data in `clinical/rules.py`; `evaluate_snapshot()` is
   pure (no DB) and `clinical/derivation.py` does the DB work, triggered by an
@@ -357,7 +370,7 @@ Panel map (namespace in brackets):
 | `/` (`core`) | `buscar/`, `login/` (+ `login/verificacion/`, `login/verificacion/configurar/`: 2FA, no session yet), `logout/`, `cuenta/` (datos de acceso + datos profesionales en una pestaña y un formulario; `perfil/` redirige, `horario/`, `contrasena/`, `seguridad/` + `activar/`, `codigos/`, `cambiar-dispositivo/`, `desactivar/`, `restablecer/<user_id>/`), `clinica/` (`editar/`, `integraciones/` → redirect to `/agente/`), `panel/citas/<uuid>/` (`gestionar/`, `accion/`, `resumen/`) |
 | `/citas/` (`appointments`) | `crear/`, `listado/`, `<uuid>/editar/`, `<uuid>/procedimiento/`, `<uuid>/visita/`, `mi-perfil/` (redirect) |
 | `/profesionales/` (`professionals`) | `crear/`, `<pk>/editar/` — top-level, views live in `appointments` (`appointments/professional_urls.py`) |
-| `/pacientes/` (`patients`) | `crear/`, `<id>/` + tabs `historia/` (+ `episodios/…`, `visitas/…`, `notas/…`), `documentos/` (anamnesis + consentimientos in one tab; the old `anamnesis/` and `consentimientos/` routes return the same tab), `alertas/` (+ `nueva/`, `<id>/editar|desactivar|reactivar/`), `lesiones/`, `consentimientos/firmar/`, `enviar-ficha/`, `enlaces-ficha/<id>/anular/`, `procedimientos/`, `editar/`, `foto/` |
+| `/pacientes/` (`patients`) | `crear/`, `<id>/` + tabs `historia/` (+ `episodios/…`, `visitas/…` incl. `visitas/nueva/`, `notas/…`), `documentos/` (anamnesis + consentimientos in one tab; the old `anamnesis/` and `consentimientos/` routes return the same tab), `alertas/` (+ `nueva/`, `<id>/editar|desactivar|reactivar/`), `lesiones/`, `consentimientos/firmar/`, `enviar-ficha/`, `enlaces-ficha/<id>/anular/`, `procedimientos/`, `editar/`, `foto/` |
 | `/servicios/` (`services`) | `crear/`, `<pk>/editar/`, `<pk>/eliminar/` |
 | `/conocimiento/` (`knowledge`) | `crear/`, `<uuid>/editar/`, `<uuid>/eliminar/` |
 | `/chats/` (`agent`) | `agente/`, `lista/`, `adjuntos/<uuid>/`, `<uuid>/` (`mensajes/`, `enviar/`, `escribiendo/`, `modo/`) |
@@ -365,7 +378,7 @@ Panel map (namespace in brackets):
 | `/notificaciones/` (`notifications`) | `` (listado), `contador/`, `recientes/`, `leer-todas/`, `preferencias/`, `push/suscribir/`, `push/baja/`, `<id>/abrir|leer|descartar/`; además `/sw.js` y `/manifest.webmanifest` en la raíz |
 | `/facturacion/` (`billing`) | `nueva/`, `pendientes/`, `<pk>/` (`emitir/`, `anular/`, `cobrar/`, `procedimientos/`, `eliminar/`) |
 | `/exportaciones/` (`exports`, admins only) | `` (historial), `paciente/<id>/crear/` (POST), `clinica/crear/` (contraseña + 2FA), `<uuid>/descargar/` |
-| `/clinico/` (`clinical`) | `procedimientos/` (listado global), `adjuntos/<uuid>/`, `consentimientos/<uuid>/firma/` |
+| `/clinico/` (`clinical`) | `procedimientos/` (listado global) + `nuevo/`, `<id>/` (detalle), `visitas/` (listado global) + `nueva/` (elegir paciente) + `<id>/` (detalle), `adjuntos/<uuid>/`, `consentimientos/<uuid>/firma/` |
 | `/ficha/` (`intake`, **public, no session**) | `<token>/` (the patient's form), `gracias/` — views in `clinical/public_views.py` |
 
 ### Exportación de datos (`exports`)

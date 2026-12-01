@@ -1,0 +1,11 @@
+{% comment %}
+Estado de las notas de una visita (`visit.note_count`, `visit.signed_count`, anotados por
+`visits_for`): sin nota, alguna por firmar (borrador) o todas firmadas. Solo recuentos, nada del texto.
+{% endcomment %}
+{% if not visit.note_count %}
+<span class="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 font-medium text-content-subtle ring-1 ring-line">Sin nota</span>
+{% elif visit.signed_count == visit.note_count %}
+<span class="inline-flex items-center rounded-full bg-success-soft px-2.5 py-0.5 font-semibold text-success ring-1 ring-success-line">{{ visit.note_count }} firmada{{ visit.note_count|pluralize }}</span>
+{% else %}
+<span class="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-0.5 font-semibold text-warning ring-1 ring-warning-line">Por firmar</span>
+{% endif %}

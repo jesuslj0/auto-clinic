@@ -1,0 +1,168 @@
+{% extends 'base.html' %}
+
+{% block title %}Visitas · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
+{% block page_heading %}Visitas{% endblock %}
+{% block page_subheading %}<p class="hidden text-sm text-content-subtle sm:block">Cada encuentro clínico que ocurrió en la clínica.</p>{% endblock %}
+
+{% block page_actions %}
+<a href="{% url 'clinical:visit-new' %}" class="btn-primary max-sm:px-3" aria-label="Nueva visita">
+    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+    </svg>
+    <span class="hidden sm:inline">Nueva visita</span>
+</a>
+{% endblock %}
+
+{% block content %}
+{% comment %}
+Listado global de visitas. Lee datos clínicos (quién fue atendido y cuándo), así que la
+vista registra `AccessLog`; ver `VisitListView`. Del contenido de las notas no se enseña
+nada: solo cuántas hay y si están firmadas. El importe es la suma de lo congelado.
+{% endcomment %}
+<section class="space-y-6">
+
+    {# --- Filtros ---------------------------------------------------------- #}
+    <form method="get" class="rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line sm:p-5">
+        <input type="hidden" name="sort" value="{{ filters.sort }}">
+        {% if filters.patient %}<input type="hidden" name="paciente" value="{{ filters.patient }}">{% endif %}
+        {% if filters.patient %}
+        <p class="mb-4 inline-flex items-center gap-2 rounded-full bg-brand-soft px-3 py-1 text-sm font-medium text-brand-fg ring-1 ring-brand-line">
+            Paciente: {% if filter_patient %}{{ filter_patient.first_name }} {{ filter_patient.last_name }}{% else %}#{{ filters.patient }}{% endif %}
+            <a href="?{{ clear_patient_query }}" class="rounded-full px-1 hover:bg-brand-soft-strong" aria-label="Quitar filtro de paciente">×</a>
+        </p>
+        {% endif %}
+        <div class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+            <label class="col-span-2 block xl:col-span-1">
+                <span class="mb-1 block text-xs font-medium text-content-muted sm:mb-2 sm:text-sm">Paciente</span>
+                <input type="search" name="q" value="{{ filters.q }}" placeholder="Nombre o apellidos" class="block w-full rounded-2xl border-line text-sm shadow-sm focus:border-brand-500 focus:ring-brand-500">
+            </label>
+            <label class="block">
+                <span class="mb-1 block text-xs font-medium text-content-muted sm:mb-2 sm:text-sm">Desde</span>
+                <input type="date" name="desde" value="{{ filters.date_from|date:'Y-m-d' }}" class="block w-full rounded-2xl border-line text-sm shadow-sm focus:border-brand-500 focus:ring-brand-500">
+            </label>
+            <label class="block">
+                <span class="mb-1 block text-xs font-medium text-content-muted sm:mb-2 sm:text-sm">Hasta</span>
+                <input type="date" name="hasta" value="{{ filters.date_to|date:'Y-m-d' }}" class="block w-full rounded-2xl border-line text-sm shadow-sm focus:border-brand-500 focus:ring-brand-500">
+            </label>
+            <label class="col-span-2 block xl:col-span-1">
+                <span class="mb-1 block text-xs font-medium text-content-muted sm:mb-2 sm:text-sm">Atendió</span>
+                <select name="profesional" class="block w-full rounded-2xl border-line text-sm shadow-sm focus:border-brand-500 focus:ring-brand-500">
+                    <option value="">Todos</option>
+                    {% for professional in professionals %}
+                    <option value="{{ professional.pk }}" {% if filters.professional == professional.pk %}selected{% endif %}>{{ professional.display_name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+        </div>
+        <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <button type="submit" class="btn-primary w-full sm:w-auto">Aplicar filtros</button>
+            <a href="{% url 'clinical:visit-list' %}" class="btn-secondary w-full justify-center sm:w-auto">Restablecer</a>
+            <p class="text-xs text-content-subtle sm:ml-auto">Por defecto se muestra el mes en curso.</p>
+        </div>
+    </form>
+
+    {# --- Listado ---------------------------------------------------------- #}
+    <section class="overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+        <!-- Móvil: tarjetas -->
+        <div class="divide-y divide-line md:hidden">
+            {% for visit in visits %}
+            {% with patient=visit.episode.history.patient %}
+            <article class="relative px-5 py-4 transition hover:bg-muted">
+                <a href="{% url 'clinical:visit-detail' visit.pk %}" class="absolute inset-0" aria-label="Ver la visita de {{ patient }}"></a>
+                <p class="text-sm font-semibold text-content">{{ patient }}</p>
+                <p class="mt-0.5 text-xs text-content-subtle">{{ visit.occurred_at|date:"j M Y · H:i" }} · {{ visit.professional.display_name }}</p>
+                {% if visit.episode.reason %}<p class="mt-1 truncate text-xs text-content-muted">{{ visit.episode.reason }}</p>{% endif %}
+                <p class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    {% include 'clinical/_visit_note_badge.html' %}
+                    <span class="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 font-medium text-content-muted ring-1 ring-line">{{ visit.procedure_count }} procedimiento{{ visit.procedure_count|pluralize }}{% if visit.procedure_count %} · {{ visit.procedure_total }} €{% endif %}</span>
+                </p>
+            </article>
+            {% endwith %}
+            {% empty %}
+            <p class="px-5 py-12 text-center text-sm text-content-subtle">No hay visitas que coincidan con los filtros seleccionados.</p>
+            {% endfor %}
+        </div>
+
+        <!-- Escritorio: tabla -->
+        <div class="hidden overflow-x-auto md:block">
+            <table class="min-w-full divide-y divide-line text-left text-sm">
+                <caption class="sr-only">Visitas de la clínica</caption>
+                <thead class="bg-muted text-content-subtle">
+                    <tr>
+                        <th scope="col" class="px-6 py-4 font-semibold">
+                            <a href="?{{ sort_query }}" title="Ordenar por fecha" class="inline-flex items-center gap-1 transition hover:text-content-muted">
+                                Fecha
+                                <svg class="h-3.5 w-3.5 flex-shrink-0 {% if filters.sort == 'desc' %}rotate-180{% endif %}" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
+                                </svg>
+                            </a>
+                        </th>
+                        <th scope="col" class="px-6 py-4 font-semibold">Paciente</th>
+                        <th scope="col" class="px-6 py-4 font-semibold">Motivo del episodio</th>
+                        <th scope="col" class="px-6 py-4 font-semibold">Atendió</th>
+                        <th scope="col" class="whitespace-nowrap px-6 py-4 font-semibold">Notas</th>
+                        <th scope="col" class="whitespace-nowrap px-6 py-4 font-semibold">Procedimientos</th>
+                        <th scope="col" class="w-px whitespace-nowrap px-6 py-4 text-right font-semibold"><span class="sr-only">Detalle</span></th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-line bg-surface">
+                    {% for visit in visits %}
+                    {% with patient=visit.episode.history.patient %}
+                    <tr class="relative cursor-pointer align-top transition hover:bg-muted" onclick="if (!event.target.closest('a')) window.location = this.dataset.href" data-href="{% url 'clinical:visit-detail' visit.pk %}">
+                        <td class="whitespace-nowrap px-6 py-4 text-content-muted">{{ visit.occurred_at|date:"j M Y" }}<br><span class="text-xs text-content-subtle">{{ visit.occurred_at|date:"H:i" }}</span></td>
+                        <td class="px-6 py-4 font-medium text-content">
+                            <a href="{% url 'patients:tab-history' patient.pk %}" title="Ver la historia de {{ patient }}" class="transition hover:text-brand-fg">{{ patient }}</a>
+                        </td>
+                        <td class="max-w-xs truncate px-6 py-4 text-content-muted">{{ visit.episode.reason|default:"—" }}</td>
+                        <td class="px-6 py-4 text-content-muted">{{ visit.professional.display_name }}</td>
+                        <td class="whitespace-nowrap px-6 py-4 text-xs">{% include 'clinical/_visit_note_badge.html' %}</td>
+                        <td class="whitespace-nowrap px-6 py-4 text-content-muted">
+                            {% if visit.procedure_count %}{{ visit.procedure_count }} · <span class="font-semibold tabular-nums text-content">{{ visit.procedure_total }} €</span>{% else %}—{% endif %}
+                        </td>
+                        <td class="whitespace-nowrap px-6 py-4 text-right">
+                            <a href="{% url 'clinical:visit-detail' visit.pk %}" class="font-semibold text-brand-fg hover:opacity-80">Ver</a>
+                        </td>
+                    </tr>
+                    {% endwith %}
+                    {% empty %}
+                    <tr>
+                        <td colspan="7" class="px-6 py-12 text-center text-sm text-content-subtle">No hay visitas que coincidan con los filtros seleccionados.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    {% if is_paginated %}
+    <nav class="flex flex-col items-center justify-between gap-3 rounded-3xl bg-surface px-5 py-4 shadow-soft ring-1 ring-line sm:flex-row" aria-label="Paginación">
+        <p class="text-center text-xs text-content-subtle sm:text-left sm:text-sm">
+            Mostrando <span class="font-semibold text-content-muted">{{ page_obj.start_index }}–{{ page_obj.end_index }}</span> de <span class="font-semibold text-content-muted">{{ paginator.count }}</span> visitas
+        </p>
+        <div class="flex flex-wrap items-center justify-center gap-1">
+            {% if page_obj.has_previous %}
+            <a href="?{{ query_base }}&amp;page={{ page_obj.previous_page_number }}" aria-label="Página anterior"
+               class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-line text-content-muted transition hover:bg-muted">
+                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
+            </a>
+            {% endif %}
+            {% for num in paginator.page_range %}
+                {% if num == page_obj.number %}
+                <span aria-current="page" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-sm font-semibold text-white">{{ num }}</span>
+                {% elif num == 1 or num == paginator.num_pages or num >= page_obj.number|add:"-2" and num <= page_obj.number|add:"2" %}
+                <a href="?{{ query_base }}&amp;page={{ num }}" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-line text-sm font-medium text-content-muted transition hover:bg-muted">{{ num }}</a>
+                {% elif num == page_obj.number|add:"-3" or num == page_obj.number|add:"3" %}
+                <span aria-hidden="true" class="inline-flex h-9 w-9 items-center justify-center text-sm text-content-faint">…</span>
+                {% endif %}
+            {% endfor %}
+            {% if page_obj.has_next %}
+            <a href="?{{ query_base }}&amp;page={{ page_obj.next_page_number }}" aria-label="Página siguiente"
+               class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-line text-content-muted transition hover:bg-muted">
+                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" /></svg>
+            </a>
+            {% endif %}
+        </div>
+    </nav>
+    {% endif %}
+</section>
+{% endblock %}

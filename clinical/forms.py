@@ -1138,6 +1138,27 @@ class VisitForm(ErrorHighlightMixin, forms.ModelForm):
         return moment
 
 
+class VisitStartForm(EpisodeSelectionMixin, VisitForm):
+    """Registrar una visita suelta desde el listado global: episodio + quién + cuándo.
+
+    Es `VisitForm` más la elección de episodio de `EpisodeSelectionMixin` (uno abierto
+    del paciente, o uno nuevo con su motivo), porque aquí —a diferencia del botón «Nueva
+    visita» de un episodio— la vista no lo trae resuelto. Quien abre el episodio nuevo
+    es la vista, dentro de la misma transacción que guarda la visita.
+    """
+
+    episode_help_text = 'La visita queda colgada del proceso asistencial al que pertenece.'
+
+    def __init__(self, *args, patient, **kwargs):
+        super().__init__(*args, clinic_id=patient.clinic_id, **kwargs)
+        self.build_episode_fields(patient)
+
+    def clean(self):
+        cleaned = super().clean()
+        self.validate_episode_choice(cleaned)
+        return cleaned
+
+
 class ClinicalNoteForm(ErrorHighlightMixin, forms.ModelForm):
     """Nota clínica en borrador: SOAP presentado en lenguaje de podología.
 

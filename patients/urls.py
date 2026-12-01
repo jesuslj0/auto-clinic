@@ -21,6 +21,7 @@ from patients.history_views import (
     PatientNoteSignView,
     PatientVisitCreateView,
     PatientVisitEditView,
+    PatientVisitStartView,
 )
 from patients.intake_views import PatientFormLinkCreateView, PatientFormLinkRevokeView
 from patients.views import (
@@ -87,6 +88,12 @@ urlpatterns = [
         '<int:id>/historia/episodios/<int:episode_id>/visitas/nueva/',
         PatientVisitCreateView.as_view(),
         name='visit-create',
+    ),
+    # Visita suelta desde el listado global: elige (o abre) el episodio ahí mismo.
+    path(
+        '<int:id>/historia/visitas/nueva/',
+        PatientVisitStartView.as_view(),
+        name='visit-new',
     ),
     path(
         '<int:id>/historia/visitas/<int:visit_id>/editar/',

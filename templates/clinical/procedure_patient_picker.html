@@ -1,20 +1,21 @@
 {% extends 'base.html' %}
 {% load patient_extras %}
 
-{% block title %}Nuevo procedimiento · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
-{% block page_heading %}Nuevo procedimiento{% endblock %}
+{% block title %}{{ page_title }} · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
+{% block page_heading %}{{ page_title }}{% endblock %}
 
 {% block content %}
 {% comment %}
-Paso 1 de 2: ¿a quién se le ha hecho? El paso 2 es el formulario de la ficha
-(`patients:procedure-create`), al que enlaza cada resultado. Sin avatares con
+Paso 1 de 2: ¿a quién? Lo comparten «Nuevo procedimiento» (paso 2: el formulario de la
+ficha, `patients:procedure-create`) y «Nueva visita» (paso 2: `patients:visit-new`); el
+texto y el destino los pone la vista (`target_url_name`). Sin avatares con
 foto, por lo mismo que el listado de citas: cada foto sería un `AccessLog`.
 {% endcomment %}
 <div class="mx-auto max-w-2xl space-y-5">
     <div class="rounded-3xl bg-surface shadow-soft ring-1 ring-line">
         <div class="border-b border-line px-5 py-5 sm:px-8">
-            <h2 class="text-lg font-semibold text-content">¿A qué paciente se le ha hecho?</h2>
-            <p class="mt-1 text-sm text-content-subtle">Busca por nombre, apellidos o teléfono. Si viene de una cita, es más cómodo registrarlo desde la propia cita.</p>
+            <h2 class="text-lg font-semibold text-content">{{ question }}</h2>
+            <p class="mt-1 text-sm text-content-subtle">{{ hint }}</p>
             <form method="get" class="mt-4 flex gap-2">
                 <input type="search" name="q" value="{{ q }}" autofocus placeholder="Nombre, apellidos o teléfono"
                        class="block w-full rounded-2xl border-line text-sm shadow-sm focus:border-brand-500 focus:ring-brand-500">
@@ -25,7 +26,7 @@ foto, por lo mismo que el listado de citas: cada foto sería un `AccessLog`.
         <ul class="divide-y divide-line">
             {% for patient in patients %}
             <li>
-                <a href="{% url 'patients:procedure-create' patient.pk %}" class="flex items-center justify-between gap-3 px-5 py-4 transition hover:bg-muted sm:px-8">
+                <a href="{% url target_url_name patient.pk %}" class="flex items-center justify-between gap-3 px-5 py-4 transition hover:bg-muted sm:px-8">
                     <div class="flex min-w-0 items-center gap-3">
                         <span class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-brand-soft-strong text-xs font-semibold uppercase text-brand-fg" aria-hidden="true">{{ patient.first_name|first }}{{ patient.last_name|first }}</span>
                         <div class="min-w-0">
@@ -58,6 +59,6 @@ foto, por lo mismo que el listado de citas: cada foto sería un `AccessLog`.
         {% endif %}
     </div>
 
-    <a href="{% url 'clinical:procedure-list' %}" class="btn-secondary">Cancelar</a>
+    <a href="{{ cancel_url }}" class="btn-secondary">Cancelar</a>
 </div>
 {% endblock %}

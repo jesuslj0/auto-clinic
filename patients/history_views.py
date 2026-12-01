@@ -43,6 +43,7 @@ from clinical.forms import (
     ConsentSignForm,
     EpisodeForm,
     VisitForm,
+    VisitStartForm,
 )
 from clinical.hashing import verify_note_hash
 from clinical.models import (
@@ -56,7 +57,7 @@ from clinical.models import (
     SignedConsent,
     Visit,
 )
-from clinical.procedures import history_for
+from clinical.procedures import history_for, open_episode
 from clinical.soap import is_blank, preview_for, sections_for
 from patients.models import Patient
 from patients.views import (
@@ -481,6 +482,60 @@ class PatientVisitCreateView(HistoryFormView):
         if self.request.POST.get('then') == 'note':
             return redirect(visit_landing_url(visit, self.object.pk))
         return redirect(history_url(self.object.pk, f'visita-{visit.pk}'))
+
+
+class PatientVisitStartView(HistoryFormView):
+    """Registrar una visita desde el listado global, sin partir de un episodio concreto.
+
+    Se elige el episodio abierto del paciente o se abre uno nuevo con su motivo (como al
+    abrir la visita de una cita), y se dice quién atendió y cuándo. El episodio nuevo y
+    la visita se guardan en una sola transacción: no puede quedar un episodio vacío si la
+    visita no llega a guardarse. Un episodio cerrado no se ofrece (solo hay abiertos) y,
+    si se cerrase mientras tanto, `Visit.save()` lo rechaza.
+
+    Al guardar se vuelve al detalle de la visita, o se pasa a escribir su nota.
+    """
+
+    template_name = 'patients/visit_start_form.html'
+    page_title = 'Nueva visita'
+    submit_label = 'Guardar visita'
+    back_label = 'Volver a las visitas'
+
+    def get_page_subtitle(self):
+        return str(self.object)
+
+    def get_cancel_url(self):
+        return reverse('clinical:visit-list')
+
+    def get_form(self, data=None):
+        return VisitStartForm(
+            data, patient=self.object, default_professional=self.get_professional(),
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['offer_note_button'] = True
+        context['section'] = 'visits'
+        return context
+
+    def form_valid(self, form):
+        try:
+            with transaction.atomic():
+                episode = form.cleaned_data.get('episode') or open_episode(
+                    self.object,
+                    reason=form.cleaned_data['episode_reason'],
+                    professional=form.cleaned_data['professional'],
+                )
+                visit = form.save(commit=False)
+                visit.episode = episode
+                visit.save()
+        except EpisodeClosed:
+            messages.error(self.request, 'El episodio está cerrado: elige otro o abre uno nuevo.')
+            return self.render_to_response(self.get_context_data(form=self.get_form()))
+        messages.success(self.request, 'Visita registrada.')
+        if self.request.POST.get('then') == 'note':
+            return redirect(visit_landing_url(visit, self.object.pk))
+        return redirect('clinical:visit-detail', pk=visit.pk)
 
 
 class PatientVisitEditView(HistoryFormView):
