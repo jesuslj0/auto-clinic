@@ -21,7 +21,10 @@ Qué crea:
 - la facturación que sale de ahí: facturas emitidas y cobros repartidos día a
   día, con impagadas y parciales, más procedimientos sin facturar;
 - conversaciones de WhatsApp en la bandeja de chats y entradas de la base de
-  conocimiento.
+  conocimiento;
+- y, con `seed_billing`, la facturación fiscal y las compras: emisores, productos,
+  facturas completas, rectificativas, devoluciones, enlaces del paciente,
+  proveedores, pedidos, albaranes y facturas recibidas.
 
 Las gráficas del panel leen **cobros** (`Payment.paid_at`), no el precio del
 catálogo, así que sin los cobros del final de la cadena el bloque económico sale
@@ -38,7 +41,8 @@ contra el mes anterior y la gráfica mensual sale llena; con dos, el panel dice
 —con razón— que no hay mes anterior con el que comparar.
 
 La ficha clínica rica (anamnesis, mapa del pie, consentimientos) la siembra
-`seed_clinical`, que este comando llama al final salvo `--skip-clinical`.
+`seed_clinical`, que este comando llama al final salvo `--skip-clinical`. La
+facturación fiscal y las compras, `seed_billing`, salvo `--skip-billing`.
 
 **Solo con DEBUG=True.** No es prudencia genérica: `seed_clinical` firma notas, y
 una nota firmada no se puede borrar ni por ORM ni por SQL (lo impide el trigger
@@ -99,7 +103,8 @@ PASSWORD = 'demo1234'
 
 CLINIC = {
     'name': 'Clínica Podológica Propus',
-    'nif': 'B12345678',
+    # Con su dígito de control bien: compras lo comprueba (`purchases/tax_id.py`).
+    'nif': 'B12345674',
     'phone': '+34952110220',
     'email': 'hola@clinicapropus.example',
     'website': 'https://propus.es',
@@ -352,6 +357,11 @@ class Command(BaseCommand):
             help='No llama a seed_clinical al final: sin anamnesis, mapa del pie '
                  'ni consentimientos firmados.',
         )
+        parser.add_argument(
+            '--skip-billing', action='store_true',
+            help='No llama a seed_billing al final: sin productos, facturas '
+                 'completas, rectificativas, devoluciones ni compras.',
+        )
 
     # ------------------------------------------------------------------
 
@@ -399,6 +409,11 @@ class Command(BaseCommand):
                 self._clinical_chain(clinic, appointments)
                 self._chats(clinic, patients)
                 self._knowledge(clinic)
+
+                # Al final: factura parte de lo que `_clinical_chain` dejó sin facturar.
+                if not options['skip_billing']:
+                    self.stdout.write('')
+                    call_command('seed_billing', clinic=DEMO_CLINIC_ID)
         finally:
             post_save.connect(broadcast_appointment_update, sender=Appointment)
 
@@ -1050,13 +1065,21 @@ class Command(BaseCommand):
         diseño y no tienen a qué clínica pertenecen; quedan apuntando a objetos
         que ya no existen, que es justo lo que un registro de auditoría debe
         hacer. Tampoco borra del bucket privado las fotos que hubiera subido
-        `seed_clinical`.
+        `seed_clinical`; los archivos de los documentos de compra de
+        `seed_billing` sí, después de borrar las filas (son facturas de mentira
+        que no pintan nada en el bucket).
         """
         if not Clinic.objects.filter(clinic_id=DEMO_CLINIC_ID).exists():
             self.stdout.write(f'No hay ninguna clínica «{DEMO_CLINIC_ID}» que borrar.')
             return
 
         ids = self._demo_ids()
+        from purchases.models import PurchaseDocument
+
+        purchase_files = [
+            name for name in PurchaseDocument.all_objects.filter(clinic_id=DEMO_CLINIC_ID)
+            .values_list('file', flat=True) if name
+        ]
 
         with transaction.atomic(), connection.cursor() as cursor:
             try:
@@ -1073,12 +1096,31 @@ class Command(BaseCommand):
             finally:
                 cursor.execute("SET session_replication_role = 'origin'")
 
+        self._delete_purchase_files(purchase_files)
         self.stdout.write(self.style.SUCCESS(
             f'Borrada la clínica «{DEMO_CLINIC_ID}» y todo lo que colgaba de ella.'
         ))
         self.stdout.write(
             '  Los registros de audit/ se conservan: son de solo inserción.'
         )
+
+    def _delete_purchase_files(self, names):
+        """Quita del bucket los archivos de las compras sembradas. Si falla, avisa y sigue."""
+        if not names:
+            return
+        from clinical.files import clinical_media_storage
+
+        storage = clinical_media_storage()
+        failed = 0
+        for name in names:
+            try:
+                storage.delete(name)
+            except Exception:  # noqa: BLE001 — la base ya está limpia; el bucket es secundario
+                failed += 1
+        if failed:
+            self.stdout.write(self.style.WARNING(
+                f'  {failed} archivos de compras no se han podido borrar del bucket.'
+            ))
 
     def _demo_ids(self):
         """Las claves de todo lo que cuelga de la clínica demo.
@@ -1189,7 +1231,28 @@ class Command(BaseCommand):
             TemplateVersion,
         )
         from clinical.models import HistorySequence
-        from billing.models import InvoiceSequence, ReceiptSequence
+        from billing.models import (
+            FiscalIssuer,
+            InvoiceItem,
+            InvoiceRecord,
+            InvoiceSequence,
+            InvoiceSeries,
+            InvoiceShareLink,
+            Product,
+            ReceiptSequence,
+            Refund,
+            RefundSequence,
+            SeriesCounter,
+        )
+        from purchases.models import (
+            ExtractionRun,
+            PurchaseDocument,
+            PurchaseOrder,
+            PurchaseOrderLine,
+            PurchaseOrderSequence,
+            ReceivedLine,
+            Supplier,
+        )
 
         def table(model):
             return model._meta.db_table
@@ -1201,11 +1264,35 @@ class Command(BaseCommand):
             (f'DELETE FROM {table(ConversationSession)} WHERE clinic_id = %s', [clinic]),
             (f'DELETE FROM {table(ClinicKnowledgeBase)} WHERE clinic_id = %s', [clinic]),
 
+            # --- Compras (seed_billing) -----------------------------------
+            (f'DELETE FROM {table(ReceivedLine)} WHERE document_id IN '
+             f'(SELECT id FROM {table(PurchaseDocument)} WHERE clinic_id = %s)', [clinic]),
+            (f'DELETE FROM {table(ExtractionRun)} WHERE clinic_id = %s', [clinic]),
+            (f'DELETE FROM {table(PurchaseDocument)} WHERE clinic_id = %s', [clinic]),
+            (f'DELETE FROM {table(PurchaseOrderLine)} WHERE order_id IN '
+             f'(SELECT id FROM {table(PurchaseOrder)} WHERE clinic_id = %s)', [clinic]),
+            (f'DELETE FROM {table(PurchaseOrder)} WHERE clinic_id = %s', [clinic]),
+            (f'DELETE FROM {table(PurchaseOrderSequence)} WHERE clinic_id = %s', [clinic]),
+            (f'DELETE FROM {table(Supplier)} WHERE clinic_id = %s', [clinic]),
+
             # --- Facturación ---------------------------------------------
+            # El registro encadenado tiene un trigger que prohíbe borrar: aquí
+            # está apagado (`session_replication_role`).
+            (f'DELETE FROM {table(InvoiceRecord)} WHERE clinic_id = %s', [clinic]),
+            (f'DELETE FROM {table(InvoiceShareLink)} WHERE clinic_id = %s', [clinic]),
+            (f'DELETE FROM {table(Refund)} WHERE clinic_id = %s', [clinic]),
+            (f'DELETE FROM {table(RefundSequence)} WHERE clinic_id = %s', [clinic]),
+            (f'DELETE FROM {table(InvoiceItem)} WHERE invoice_id IN '
+             f'(SELECT id FROM {table(PatientInvoice)} WHERE clinic_id = %s)', [clinic]),
             (f'DELETE FROM {table(Payment)} WHERE clinic_id = %s', [clinic]),
             (f'DELETE FROM {table(PatientInvoice)} WHERE clinic_id = %s', [clinic]),
             (f'DELETE FROM {table(InvoiceSequence)} WHERE clinic_id = %s', [clinic]),
             (f'DELETE FROM {table(ReceiptSequence)} WHERE clinic_id = %s', [clinic]),
+            (f'DELETE FROM {table(SeriesCounter)} WHERE series_id IN '
+             f'(SELECT id FROM {table(InvoiceSeries)} WHERE clinic_id = %s)', [clinic]),
+            (f'DELETE FROM {table(InvoiceSeries)} WHERE clinic_id = %s', [clinic]),
+            (f'DELETE FROM {table(FiscalIssuer)} WHERE clinic_id = %s', [clinic]),
+            (f'DELETE FROM {table(Product)} WHERE clinic_id = %s', [clinic]),
 
             # --- Capa clínica --------------------------------------------
             (f'DELETE FROM {table(LesionAttachment)} WHERE observation_id = ANY(%s)',
