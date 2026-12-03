@@ -32,9 +32,9 @@ alguien pulsa «Confirmar». Mientras se está leyendo, la página se recarga so
             <a href="{% url 'purchases:document-file' doc.pk %}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-brand-fg hover:underline">Abrir en otra pestaña</a>
         </div>
         {% if doc.is_pdf %}
-        <iframe src="{% url 'purchases:document-file' doc.pk %}" title="Documento" class="h-[70vh] w-full bg-muted lg:h-[calc(100vh-10rem)]"></iframe>
+        <iframe src="{% url 'purchases:document-file' doc.pk %}" title="Documento" class="h-[70vh] w-full bg-muted lg:h-[calc(100vh-9.75rem)]"></iframe>
         {% else %}
-        <div class="max-h-[70vh] overflow-auto bg-muted lg:max-h-[calc(100vh-10rem)]">
+        <div class="max-h-[70vh] overflow-auto bg-muted lg:max-h-[calc(100vh-9.75rem)]">
             <img src="{% url 'purchases:document-file' doc.pk %}" alt="Documento subido" class="mx-auto w-full object-contain">
         </div>
         {% endif %}

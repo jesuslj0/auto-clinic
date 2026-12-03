@@ -264,15 +264,12 @@ emite en toda página del panel, aunque no contenga ningún formulario.
             <div class="sticky top-0 z-30" data-app-topbar>
             {% block topbar %}{% if request.user.is_authenticated %}{% include 'partials/_topbar.html' %}{% endif %}{% endblock %}
             </div>
-            {% comment %}Cabecera de sección (icono + título + acciones): pegajosa SOLO en
-            escritorio (`lg:sticky`), anclada bajo la barra de app; en móvil hace scroll
-            para no comerse el alto de pantalla. El offset lo da `--app-topbar-h` (lo mide
-            el script del final). Va en `z-20`, por DEBAJO de la barra de app (`z-30`): si
-            se tocan por un redondeo de la medición, la barra de app manda. En móvil queda
-            estática, así que su `z`/`top` no aplican.{% endcomment %}
+            {% comment %}Cabecera de sección (icono + título + acciones). Se mimetiza con la
+            página (fondo de la app, sin borde ni color propio) y hace scroll con el
+            contenido en todos los tamaños: lo único pegajoso es la barra de app.{% endcomment %}
             {% block page_header %}
-            <header class="z-20 border-b border-line bg-surface/90 backdrop-blur lg:sticky lg:top-[var(--app-topbar-h,3.5rem)]" data-app-pageheader>
-                <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2 sm:px-6 sm:py-4 lg:px-8">
+            <header class="bg-canvas" data-app-pageheader>
+                <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-5 lg:px-8">
                     <div class="flex min-w-0 items-center gap-2 sm:gap-3">
                         {% comment %}Icono y título. El botón del menú (móvil) vive ahora en
                         el topbar, junto al buscador y el perfil.{% endcomment %}
@@ -291,8 +288,12 @@ emite en toda página del panel, aunque no contenga ningún formulario.
             </header>
             {% endblock %}
 
+            {% comment %}Sin relleno arriba: el hueco entre la cabecera y el contenido lo
+            pone la propia cabecera (`py-3 sm:py-5`), el mismo que la separa de la barra
+            de búsqueda. Una página sin cabecera (la agenda) devuelve el suyo con
+            `main_top_padding`.{% endcomment %}
             <main class="flex-1">
-                <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+                <div class="mx-auto max-w-7xl px-4 pb-6 sm:px-6 lg:px-8 {% block main_top_padding %}pt-0{% endblock %}">
                     {% if messages %}{% endif %}
                     {% block content %}{% endblock %}
                 </div>
@@ -310,33 +311,26 @@ emite en toda página del panel, aunque no contenga ningún formulario.
             data-ws-path="/ws/notifications/"
             data-count-url="{% url 'notifications:count' %}"></script>
     {% endif %}
-    {% comment %}Altos reales de la barra superior, publicados como variables CSS:
-    `--app-topbar-h` (la barra de app) ancla la cabecera de sección en escritorio, y
-    `--app-header-h` (el total pegajoso: barra + cabecera en escritorio, solo la barra en
-    móvil —donde la cabecera hace scroll—) ancla los elementos `sticky` de cada página: la
-    rejilla de la agenda, las columnas de la ficha. Así no hay que adivinar la altura, que
-    cambia entre móvil y escritorio.{% endcomment %}
+    {% comment %}Alto real de lo pegajoso de arriba, publicado como variable CSS. Hoy solo
+    es la barra de app (la cabecera de sección hace scroll), así que `--app-header-h` y
+    `--app-topbar-h` valen lo mismo; se mantienen los dos nombres porque las páginas
+    usan `--app-header-h` para anclar sus elementos `sticky` (la rejilla de la agenda,
+    las columnas de la ficha). Así no hay que adivinar la altura, que cambia entre móvil
+    y escritorio (en escritorio la barra flota con un hueco encima).{% endcomment %}
     {% if request.user.is_authenticated %}
     <script>
         (function () {
             const topbar = document.querySelector('[data-app-topbar]');
             if (!topbar) return;
-            const header = document.querySelector('[data-app-pageheader]');
             const root = document.documentElement;
-            const desktop = window.matchMedia('(min-width: 1024px)');
             const medir = () => {
-                const t = topbar.offsetHeight;
-                root.style.setProperty('--app-topbar-h', t + 'px');
-                root.style.setProperty('--app-header-h', (desktop.matches && header ? t + header.offsetHeight : t) + 'px');
+                const t = topbar.offsetHeight + 'px';
+                root.style.setProperty('--app-topbar-h', t);
+                root.style.setProperty('--app-header-h', t);
             };
             medir();
-            if (window.ResizeObserver) {
-                const ro = new ResizeObserver(medir);
-                ro.observe(topbar);
-                if (header) ro.observe(header);
-            }
+            if (window.ResizeObserver) new ResizeObserver(medir).observe(topbar);
             window.addEventListener('resize', medir);
-            desktop.addEventListener('change', medir);
         })();
     </script>
     {% endif %}

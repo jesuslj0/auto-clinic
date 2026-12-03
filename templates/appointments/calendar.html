@@ -4,9 +4,11 @@
 
 {% block title %}Calendario · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
 {% comment %}Sin cabecera de sección: la propia tarjeta de la agenda ya lleva icono, título y
-semana, y la cabecera pegajosa de base.html se pisaba con ella. base.html mide
-`--app-header-h` sin cabecera (solo la barra de app) cuando falta.{% endcomment %}
+semana, y la cabecera de base.html se pisaba con ella. `--app-header-h` (base.html)
+es el alto de la barra de app, lo único pegajoso.{% endcomment %}
 {% block page_header %}{% endblock %}
+{# Sin cabecera, el relleno superior lo pone el contenido (ver base.html). #}
+{% block main_top_padding %}pt-6{% endblock %}
 
 {% block content %}
 {% comment %}
