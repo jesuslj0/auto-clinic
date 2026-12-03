@@ -1,44 +1,60 @@
-{% load billing_extras %}
 {% comment %}
-Franja de alertas: solo existe si hay algo que hacer. Cada aviso es un enlace a
-la lista ya filtrada, de modo que el problema y su remedio están a un clic.
-Se calculan en `core.dashboard.dashboard_alerts()`; aquí solo se pintan.
+Requiere atención, en el carril derecho del panel: una lista estrecha, una línea
+por aviso (icono con el tono, qué pasa, flecha). Sin importes: el dinero ya está
+desglosado en «Cobrado», y aquí solo restaba sitio al texto. Cada
+aviso es un enlace a la lista ya filtrada, así que el problema y su remedio están
+a un clic. Se calculan en `core.dashboard.dashboard_alerts()`; aquí solo se pintan.
+
+Se ven los `VISIBLE` primeros (ya vienen por urgencia) y el resto tras «Ver todo»:
+la lista no puede empujar el carril más abajo que la agenda de al lado. Sin avisos
+la tarjeta se queda, con un «Todo en orden», para que el carril no cambie de forma.
 
 El tono (`danger` / `warning` / `info`) es un token semántico, no un color: el
 tema claro y el oscuro salen solos.
 {% endcomment %}
-{% if alerts %}
-<section aria-label="Requiere atención" class="rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line sm:p-5">
-    <div class="mb-3 flex items-center justify-between gap-3">
+<section aria-label="Requiere atención" class="rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line sm:p-5" x-data="{ all: false }">
+    <div class="flex items-center justify-between gap-3">
         <h3 class="text-sm font-semibold text-content">Requiere atención</h3>
-        <span class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-content-subtle">{{ alerts|length }}</span>
+        {% if alerts %}<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-content-subtle">{{ alerts|length }}</span>{% endif %}
     </div>
-    <ul class="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+    {% if alerts %}
+    <ul class="-mx-1.5 mt-2 space-y-0.5">
         {% for alert in alerts %}
-        <li>
+        <li{% if forloop.counter > 5 %} x-show="all" x-cloak{% endif %}>
             <a href="{{ alert.url }}"
-               class="group flex h-full items-start gap-3 rounded-2xl p-3 ring-1 transition hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2
-                      {% if alert.tone == 'danger' %}bg-danger-soft ring-danger-line focus-visible:ring-danger
-                      {% elif alert.tone == 'warning' %}bg-warning-soft ring-warning-line focus-visible:ring-warning
-                      {% else %}bg-info-soft ring-info-line focus-visible:ring-info{% endif %}">
-                <span class="mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-surface
-                             {% if alert.tone == 'danger' %}text-danger{% elif alert.tone == 'warning' %}text-warning{% else %}text-info{% endif %}">
-                    <svg aria-hidden="true" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
+               class="group flex items-center gap-3 rounded-xl px-1.5 py-2 transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg
+                             {% if alert.tone == 'danger' %}bg-danger-soft text-danger{% elif alert.tone == 'warning' %}bg-warning-soft text-warning{% else %}bg-info-soft text-info{% endif %}">
+                    <svg aria-hidden="true" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" d="{{ alert.icon }}" />
                     </svg>
                 </span>
                 <span class="min-w-0 flex-1">
-                    <span class="block text-sm font-semibold text-content">{{ alert.title }}</span>
-                    {% if alert.money %}<span class="block text-sm font-semibold
-                        {% if alert.tone == 'danger' %}text-danger{% else %}text-info{% endif %}">{{ alert.money|euros }}</span>{% endif %}
-                    {% if alert.detail %}<span class="mt-0.5 block text-xs text-content-subtle">{{ alert.detail }}</span>{% endif %}
+                    <span class="block truncate text-sm font-medium text-content">{{ alert.title }}</span>
+                    {% if alert.detail %}<span class="block truncate text-xs text-content-subtle" title="{{ alert.detail }}">{{ alert.detail }}</span>{% endif %}
                 </span>
-                <svg aria-hidden="true" class="mt-1 h-4 w-4 flex-shrink-0 text-content-faint transition group-hover:translate-x-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+                <svg aria-hidden="true" class="h-4 w-4 flex-shrink-0 text-content-faint transition group-hover:translate-x-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
                 </svg>
             </a>
         </li>
         {% endfor %}
     </ul>
+    {% if alerts|length > 5 %}
+    <button type="button" @click="all = !all"
+            class="mt-2 w-full rounded-xl py-1.5 text-xs font-semibold text-brand-fg transition hover:bg-brand-soft">
+        <span x-show="!all">Ver todo ({{ alerts|length }})</span>
+        <span x-show="all" x-cloak>Ver menos</span>
+    </button>
+    {% endif %}
+    {% else %}
+    <div class="mt-3 flex items-center gap-3 rounded-2xl bg-success-soft p-3">
+        <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-surface text-success">
+            <svg aria-hidden="true" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+            </svg>
+        </span>
+        <p class="text-sm font-medium text-content">Todo en orden: nada pendiente.</p>
+    </div>
+    {% endif %}
 </section>
-{% endif %}

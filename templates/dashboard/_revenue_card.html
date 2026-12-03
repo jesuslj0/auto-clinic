@@ -14,8 +14,15 @@ izquierda— y el degradado de marca se reserva para las BARRAS. Pintar de viole
 los seiscientos píxeles del fondo gritaba más que el dato; concentrado en la
 gráfica, el mismo color señala justo lo que hay que mirar. Todo va con tokens
 semánticos, así que el tema claro y el oscuro salen solos.
+
+Ocupa todo el ancho del panel: a la izquierda lo cobrado, la gráfica y los tres
+KPI; a la derecha, separadas por una línea, las dos listas que los desglosan
+(«Más antiguas por cobrar» y «Sin facturar»), una al lado de la otra en pantallas
+anchas. Sin listas, la parte de la izquierda se queda sola a todo el ancho.
 {% endcomment %}
-<article class="flex h-full flex-col rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6">
+{% with has_lists=revenue.oldest_unpaid|default:revenue.unbilled_by_patient %}
+<article class="grid gap-6 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6 {% if has_lists %}lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-8{% endif %}">
+<div class="flex min-w-0 flex-col">
 
     {# --- Lo cobrado, y cómo va respecto al mes pasado --- #}
     <div class="flex items-start justify-between gap-3">
@@ -134,7 +141,8 @@ semánticos, así que el tema claro y el oscuro salen solos.
     venga—, y por eso su enlace tampoco lleva fechas. Va a `cobro=pending`, que
     agrupa impagadas y parciales: exactamente las facturas que cuenta la cifra.
     {% endcomment %}
-    <div class="mt-6 grid grid-cols-3 gap-2 sm:mt-8 sm:gap-3">
+    {# En móvil, uno debajo de otro: en tres columnas de ~100 px no cabían ni la etiqueta ni el importe. #}
+    <div class="mt-6 grid grid-cols-1 gap-2 sm:mt-8 sm:grid-cols-3 sm:gap-3">
         <a href="{% url 'billing:invoice-list' %}?status=issued&amp;desde={{ revenue.month_start|date:'Y-m-d' }}&amp;hasta={{ revenue.month_end|date:'Y-m-d' }}"
            class="rounded-2xl bg-muted p-3 ring-1 ring-success-line transition hover:bg-surface-raised hover:ring-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-success">
             <span class="flex items-center gap-1.5">
@@ -169,15 +177,16 @@ semánticos, así que el tema claro y el oscuro salen solos.
         </a>
     </div>
 
+</div>
+
     {# --- Qué hacer con ese dinero: las facturas más antiguas por cobrar y a quién facturar --- #}
     {% comment %}
-    Las dos listas desglosan las cifras de arriba («Por cobrar» y «Sin facturar») y
-    empujan al fondo de la tarjeta (`mt-auto`), así que si la columna de al lado es
-    más alta rellenan ese hueco en lugar de dejarlo vacío. De los procedimientos
-    solo se enseña cuántos y cuánto por paciente: qué se hizo es historia clínica.
+    Las dos listas desglosan las cifras de la izquierda («Por cobrar» y «Sin
+    facturar»). De los procedimientos solo se enseña cuántos y cuánto por paciente:
+    qué se hizo es historia clínica.
     {% endcomment %}
     {% if revenue.oldest_unpaid or revenue.unbilled_by_patient %}
-    <div class="mt-auto grid gap-4 border-t border-line pt-5 sm:mt-auto {% if revenue.oldest_unpaid and revenue.unbilled_by_patient %}xl:grid-cols-2{% endif %}">
+    <div class="grid content-start gap-4 border-t border-line pt-5 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0 {% if revenue.oldest_unpaid and revenue.unbilled_by_patient %}sm:grid-cols-2 sm:gap-6{% endif %}">
         {% if revenue.oldest_unpaid %}
         <div>
             <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Más antiguas por cobrar</p>
@@ -218,3 +227,4 @@ semánticos, así que el tema claro y el oscuro salen solos.
     </div>
     {% endif %}
 </article>
+{% endwith %}

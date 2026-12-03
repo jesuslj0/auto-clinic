@@ -1,97 +1,177 @@
 {% load appointment_extras %}
 {% comment %}
-Agenda de hoy. Cada fila dice en qué punto del día está la cita —en curso, la
-siguiente, ya pasada o sin cerrar— y qué se sabe del paciente (primera visita,
-deuda, chat abierto), y ofrece la acción que toca sin entrar al detalle.
+Agenda de hoy, en horizontal: una columna por hora y, dentro, las citas que
+empiezan en esa hora como tarjetas apiladas. Se desplaza hacia la derecha dentro
+del bloque, y al abrir el panel el scroll se coloca en la cita en curso (o la
+siguiente, o la hora actual): `scroll_target` en `core.dashboard.agenda_by_hour()`.
 
-Todo viene calculado de `core.dashboard.today_agenda()`. Las acciones son POST a
-`core:dashboard-appointment-action`, que ya valida clínica y estado y vuelve al
-panel. Solo se ofrece la que tiene sentido (confirmar lo pendiente, completar lo
-confirmado que ya empezó); lo demás está en «Gestionar».
+Por defecto enseña las citas de quien mira, si tiene ficha de profesional; el
+selector permite ver las de otro o las de todos (`?profesional=todos`). Ver
+`DashboardView`.
+
+Sustituye a la lista vertical, que crecía sin límite en un día lleno. Cada tarjeta
+conserva lo que tenía la fila: en qué punto del día está la cita (en curso,
+siguiente, sin cerrar, ya pasada), qué se sabe del paciente (primera visita,
+saldo pendiente), la acción que toca (confirmar lo pendiente, completar lo
+confirmado que ya empezó; POST a `core:dashboard-appointment-action`) y el
+acceso a la ficha (en la foto y el nombre). El chat no: solo existía para quien ya
+había escrito por WhatsApp, y la ficha también lleva a él. Pulsar la tarjeta abre «Gestionar».
+
+La tarjeta entera es un enlace «estirado» (`absolute inset-0`) y los botones van
+por encima (`relative z-10`): así no hay un formulario dentro de un enlace. El
+fondo de la tarjeta es el color del servicio, suave: mezclado con la superficie
+(`color-mix`), así sale opaco y sigue al modo oscuro, igual que en la agenda
+semanal. El estado va en una pastilla con icono y texto.
+
+Para desplazarse sin rueda horizontal: flechas ‹ › en la cabecera (dos columnas por
+clic) y un degradado en el borde que aún tiene horas por ver; las flechas se
+apagan al llegar a cada extremo (`prev`/`next`, recalculados al desplazar y al
+cambiar el tamaño de la ventana). El «imán» de las columnas (`snap-start`) necesita
+`scroll-pl-*` igual al margen interior: sin él las alinea con el borde de la caja y
+la primera queda pegada al canto y bajo el degradado. Los degradados llevan el mismo radio que la
+tarjeta en su esquina de abajo (`rounded-b?-3xl`): la tarjeta no recorta su contenido
+y, sin él, sus esquinas rectas asomaban por fuera de la curva. Con trackpad, táctil o Mayús + rueda sigue
+funcionando como siempre. La foto y el nombre del paciente llevan a su ficha; el
+resto de la tarjeta, a «Gestionar». El profesional solo se nombra si no es quien
+mira y se están viendo las de todo el equipo.
 {% endcomment %}
-<section class="rounded-3xl bg-surface shadow-soft ring-1 ring-line">
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-6 sm:py-5">
-        <div class="min-w-0">
+<section class="rounded-3xl bg-surface shadow-soft ring-1 ring-line"
+         x-data="{
+             prev: false, next: false,
+             sync() { const s = $refs.track; if (!s) return; this.prev = s.scrollLeft > 4; this.next = s.scrollLeft + s.clientWidth < s.scrollWidth - 4 },
+             go(dir) { $refs.track.scrollBy({ left: dir * 504, behavior: 'smooth' }) }
+         }"
+         @resize.window.debounce.150ms="sync()">
+    <div class="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-4 sm:px-6 sm:pt-5">
+        {# En móvil, título y recuento en la misma línea (por la base del texto); desde tablet, uno bajo otro. #}
+        <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 sm:block">
             <h3 class="text-base font-semibold text-content sm:text-lg">Agenda de hoy</h3>
-            <p class="mt-1 hidden text-sm text-content-subtle sm:block">{{ today|date:"l j \d\e F" }} · {{ agenda|length }} cita{{ agenda|length|pluralize }}.</p>
+            <p class="text-sm text-content-subtle sm:mt-0.5">{% if agenda_is_mine %}Tus citas: {{ agenda|length }}{% else %}{{ agenda|length }} cita{{ agenda|length|pluralize }}{% if agenda_professional %} de este profesional{% else %} de todo el equipo{% endif %}{% endif %}</p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             {% if agenda_professionals|length > 1 %}
             <form method="get" class="flex items-center">
                 <label for="agenda-profesional" class="sr-only">Profesional</label>
                 <select id="agenda-profesional" name="profesional" onchange="this.form.submit()"
                         class="rounded-xl border-line bg-surface py-1.5 pl-3 pr-8 text-xs font-medium text-content focus:border-brand-500 focus:ring-brand-500">
-                    <option value="">Todos los profesionales</option>
+                    <option value="todos"{% if not agenda_professional %} selected{% endif %}>Todos los profesionales</option>
                     {% for p in agenda_professionals %}
-                    <option value="{{ p.pk }}"{% if p.pk == agenda_professional %} selected{% endif %}>{{ p }}</option>
+                    <option value="{{ p.pk }}"{% if p.pk == agenda_professional %} selected{% endif %}>{% if p.pk == request.user.professional_profile.pk %}Mis citas{% else %}{{ p }}{% endif %}</option>
                     {% endfor %}
                 </select>
                 <noscript><button class="btn-secondary ml-2" type="submit">Filtrar</button></noscript>
             </form>
             {% endif %}
-            <a href="{% url 'appointments:list' %}" class="btn-secondary flex-shrink-0 max-sm:px-3 max-sm:text-xs">Ver todo</a>
+            {% if agenda_hours|length > 1 %}
+            {# En móvil no: ahí se desliza con el dedo, y las flechas no cabían. #}
+            <div class="hidden items-center gap-1 sm:flex">
+                <button type="button" @click="go(-1)" :disabled="!prev"
+                        class="rounded-xl p-1.5 text-content-subtle ring-1 ring-line transition hover:bg-muted hover:text-content disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+                        aria-label="Horas anteriores" title="Horas anteriores">
+                    <svg aria-hidden="true" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
+                </button>
+                <button type="button" @click="go(1)" :disabled="!next"
+                        class="rounded-xl p-1.5 text-content-subtle ring-1 ring-line transition hover:bg-muted hover:text-content disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+                        aria-label="Horas siguientes" title="Horas siguientes">
+                    <svg aria-hidden="true" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" /></svg>
+                </button>
+            </div>
+            {% endif %}
+            <a href="{% url 'appointments:calendar' %}" class="btn-secondary flex-shrink-0 max-sm:px-3 max-sm:text-xs">Ver agenda</a>
         </div>
     </div>
-    <div class="divide-y divide-line">
-        {% for a in agenda %}
-        <article class="relative flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 sm:py-5
-                        {% if a.is_current %}bg-brand-soft/60{% endif %}{% if a.is_past %} opacity-60{% endif %}">
-            {% if a.is_current or a.is_next %}
-            <span aria-hidden="true" class="absolute inset-y-3 left-0 w-1 rounded-r-full {% if a.is_current %}bg-brand-500{% else %}bg-info{% endif %}"></span>
-            {% endif %}
-            <div class="flex min-w-0 items-start gap-3 sm:gap-4">
-                <div class="w-12 flex-shrink-0 text-center sm:w-14">
-                    <p class="text-base font-semibold tabular-nums text-content">{{ a.scheduled_at|date:"H:i" }}</p>
-                    <p class="text-[11px] tabular-nums text-content-faint">{{ a.get_end_datetime|date:"H:i" }}</p>
-                </div>
-                <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <p class="truncate text-base font-semibold text-content">{{ a.patient|default:a.patient_name }}</p>
-                        {% if a.is_current %}
-                            <span class="inline-flex items-center gap-1 rounded-full bg-brand-soft-strong px-2 py-0.5 text-[11px] font-semibold text-brand-fg"><span class="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-500"></span>En curso</span>
-                        {% elif a.is_next %}
-                            <span class="inline-flex items-center rounded-full bg-info-soft px-2 py-0.5 text-[11px] font-semibold text-info">Siguiente · {% if a.minutes_until < 60 %}en {{ a.minutes_until }} min{% else %}a las {{ a.scheduled_at|date:"H:i" }}{% endif %}</span>
-                        {% elif a.is_overdue %}
-                            <span class="inline-flex items-center rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning">Sin cerrar</span>
-                        {% endif %}
-                        {% if a.is_first_visit %}<span class="inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent-fg">Primera visita</span>{% endif %}
-                        {% if a.has_debt %}<span class="inline-flex items-center rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-semibold text-danger">Saldo pendiente</span>{% endif %}
-                    </div>
-                    <p class="mt-1 truncate text-sm text-content-subtle">
-                        {{ a.service|default:a.service_name }}{% if agenda_professionals|length > 1 and a.professional %} · {{ a.professional }}{% endif %}
-                    </p>
-                </div>
+
+    {% if agenda_hours %}
+    <div class="relative">
+    <div aria-hidden="true" x-show="prev" x-transition.opacity x-cloak
+         class="pointer-events-none absolute inset-y-0 left-0 z-20 w-12 rounded-bl-3xl bg-gradient-to-r from-surface to-transparent"></div>
+    <div aria-hidden="true" x-show="next" x-transition.opacity x-cloak
+         class="pointer-events-none absolute inset-y-0 right-0 z-20 w-12 rounded-br-3xl bg-gradient-to-l from-surface to-transparent"></div>
+    <div class="no-scrollbar flex snap-x gap-3 overflow-x-auto scroll-smooth scroll-pl-5 px-5 pb-5 sm:scroll-pl-6 sm:px-6"
+         x-ref="track"
+         @scroll.passive.debounce.50ms="sync()"
+         x-init="$nextTick(() => { const t = $el.querySelector('[data-scroll-target]'); if (t) $el.scrollTo({ left: t.offsetLeft - $el.offsetLeft - parseFloat(getComputedStyle($el).paddingLeft), behavior: 'instant' }); sync() })">
+        {% for col in agenda_hours %}
+        <div class="flex w-52 flex-shrink-0 snap-start flex-col gap-2 sm:w-60"{% if col.scroll_target %} data-scroll-target{% endif %}>
+            <div class="flex items-center gap-2 px-1">
+                <span class="text-xs font-semibold tabular-nums {% if col.is_now %}text-brand-fg{% else %}text-content-subtle{% endif %}">{{ col.label }}</span>
+                {% if col.is_now %}<span class="rounded-full bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand-fg">Ahora</span>{% endif %}
+                <span aria-hidden="true" class="h-px flex-1 {% if col.is_now %}bg-brand-line{% else %}bg-line{% endif %}"></span>
             </div>
-            <div class="flex flex-wrap items-center gap-2 sm:flex-shrink-0 sm:justify-end">
-                <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold {{ a.status|status_badge }}">
-                    {{ a.status|status_icon:"h-3.5 w-3.5" }}
-                    {{ a.get_status_display|default:a.status|title }}
-                </span>
+
+            {% for a in col.items %}
+            <article class="relative flex flex-col gap-2 overflow-hidden rounded-2xl p-3 ring-1 transition hover:-translate-y-0.5 hover:shadow-soft
+                            {% if a.is_current %}ring-2 ring-brand-500{% elif a.is_next %}ring-info-line{% else %}ring-line{% endif %}{% if a.is_past %} opacity-60{% endif %}"
+                     style="background-color: color-mix(in srgb, {{ a.service.color|default:'#64748b' }} 16%, rgb(var(--c-surface)));">
+                <a href="{% url 'core:dashboard-manage-appointment' a.id %}"
+                   class="absolute inset-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                   aria-label="Gestionar la cita de {{ a.patient|default:a.patient_name }} a las {{ a.scheduled_at|date:'H:i' }}"></a>
+
+                <div class="flex items-center justify-between gap-2">
+                    <p class="whitespace-nowrap text-xs font-semibold tabular-nums text-content">{{ a.scheduled_at|date:"H:i" }}<span class="hidden font-normal text-content-faint sm:inline"> – {{ a.get_end_datetime|date:"H:i" }}</span></p>
+                    <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-sm ring-1 ring-surface {{ a.status|status_badge }}">
+                        {{ a.status|status_icon:"h-3.5 w-3.5" }}{{ a.get_status_display|default:a.status|title }}
+                    </span>
+                </div>
+
+                <div class="flex min-w-0 items-center gap-2">
+                    {% if a.patient_id %}
+                    <a href="{% url 'patients:detail' a.patient_id %}"
+                       class="group/patient relative z-10 flex min-w-0 flex-1 items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                       title="Ver ficha de {{ a.patient }}">
+                        {% include 'patients/_avatar.html' with patient=a.patient classes="h-9 w-9 text-xs" %}
+                        <span class="min-w-0">
+                            <span class="block truncate text-sm font-semibold text-content group-hover/patient:text-brand-fg group-hover/patient:underline">{{ a.patient }}</span>
+                            <span class="block truncate text-xs text-content-subtle">{{ a.service|default:a.service_name }}</span>
+                        </span>
+                    </a>
+                    {% else %}
+                    <div class="flex min-w-0 flex-1 items-center gap-2.5">
+                        <span aria-hidden="true" class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-muted-strong text-xs font-semibold text-content-subtle">{{ a.patient_name|make_list|first|upper }}</span>
+                        <div class="min-w-0">
+                            <p class="truncate text-sm font-semibold text-content">{{ a.patient_name }}</p>
+                            <p class="truncate text-xs text-content-subtle">{{ a.service|default:a.service_name }}</p>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+                {% if not agenda_professional and a.professional and a.professional.pk != request.user.professional_profile.pk %}
+                <p class="truncate text-[11px] text-content-faint">{{ a.professional }}</p>
+                {% endif %}
+
+                {% if a.is_current or a.is_next or a.is_overdue or a.is_first_visit or a.has_debt %}
+                <div class="flex flex-wrap gap-1">
+                    {% if a.is_current %}
+                        <span class="inline-flex items-center gap-1 rounded-full bg-brand-soft-strong px-2 py-0.5 text-[10px] font-semibold text-brand-fg"><span class="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-500"></span>En curso</span>
+                    {% elif a.is_next %}
+                        <span class="inline-flex items-center rounded-full bg-info-soft px-2 py-0.5 text-[10px] font-semibold text-info">Siguiente{% if a.minutes_until < 60 %} · {{ a.minutes_until }} min{% endif %}</span>
+                    {% elif a.is_overdue %}
+                        <span class="inline-flex items-center rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">Sin cerrar</span>
+                    {% endif %}
+                    {% if a.is_first_visit %}<span class="inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-accent-fg">Primera visita</span>{% endif %}
+                    {% if a.has_debt %}<span class="inline-flex items-center rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-semibold text-danger">Saldo pendiente</span>{% endif %}
+                </div>
+                {% endif %}
+
                 {% if a.quick_action %}
-                <form method="post" action="{% url 'core:dashboard-appointment-action' a.id %}">
+                <form method="post" action="{% url 'core:dashboard-appointment-action' a.id %}" class="relative z-10">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="{{ a.quick_action.0 }}">
-                    <button type="submit" class="btn-primary px-3 py-1.5 text-xs">{{ a.quick_action.1 }}</button>
+                    <button type="submit" class="btn-primary w-full justify-center px-2.5 py-1 text-xs">{{ a.quick_action.1 }}</button>
                 </form>
                 {% endif %}
-                {% if a.patient_id %}
-                <a href="{% url 'patients:detail' a.patient_id %}" class="icon-btn" title="Ver ficha del paciente" aria-label="Ver ficha de {{ a.patient }}">
-                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" /></svg>
-                </a>
-                {% endif %}
-                {% if a.chat_session_id %}
-                <a href="{% url 'agent:chat-thread' a.chat_session_id %}" class="icon-btn" title="Abrir chat" aria-label="Abrir chat con {{ a.patient }}">
-                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.76c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.076-4.076a1.526 1.526 0 0 1 1.037-.443 48.282 48.282 0 0 0 5.68-.494c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z" /></svg>
-                </a>
-                {% endif %}
-                <a href="{% url 'core:dashboard-manage-appointment' a.id %}" class="btn-outlined px-3 py-1.5">Gestionar</a>
-            </div>
-        </article>
-        {% empty %}
-        <div class="px-6 py-12 text-center">
-            <p class="text-base font-medium text-content">{% if agenda_professional %}Este profesional no tiene citas hoy.{% else %}Todavía no hay citas programadas.{% endif %}</p>
-            <p class="mt-2 text-sm text-content-subtle">Tu calendario está abierto para nuevas reservas hoy.</p>
+            </article>
+            {% empty %}
+            <div class="flex h-16 items-center justify-center rounded-2xl border border-dashed border-line text-xs text-content-faint">Libre</div>
+            {% endfor %}
         </div>
         {% endfor %}
     </div>
+    </div>
+    {% else %}
+    <div class="px-6 pb-10 pt-4 text-center">
+        <p class="text-base font-medium text-content">{% if agenda_is_mine %}No tienes citas hoy.{% elif agenda_professional %}Este profesional no tiene citas hoy.{% else %}Todavía no hay citas programadas hoy.{% endif %}</p>
+        <p class="mt-2 text-sm text-content-subtle">El calendario está abierto para nuevas reservas.</p>
+    </div>
+    {% endif %}
 </section>

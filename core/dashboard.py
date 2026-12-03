@@ -265,8 +265,9 @@ def today_agenda(user, appointments, today: date, now: datetime, professional_id
     """Las citas de hoy, cada una con la información que decide qué hacer.
 
     Marca la cita en curso y la siguiente, y suma indicadores de qué se sabe del
-    paciente (primera visita, deuda, chat abierto) con **una consulta por
-    indicador para toda la lista**, no una por fila.
+    paciente (primera visita, deuda) con **una consulta por indicador para toda
+    la lista**, no una por fila. (El acceso al chat se quitó de la tarjeta: solo
+    salía en quien ya había escrito, y la ficha también lleva al chat.)
     """
     queryset = appointments.filter(scheduled_at__date=today).select_related(
         'patient', 'service', 'professional__user'
@@ -290,14 +291,6 @@ def today_agenda(user, appointments, today: date, now: datetime, professional_id
         .exclude(payment_state='paid')
         .values_list('patient_id', flat=True)
     )
-    chats: dict[int, str] = {}
-    for patient_id, session_id in scope_to_clinic(
-        ConversationSession.objects.filter(patient_id__in=patient_ids, is_test=False)
-        .order_by('-last_message_at')
-        .values_list('patient_id', 'id'),
-        user,
-    ):
-        chats.setdefault(patient_id, session_id)
 
     next_marked = False
     for item in items:
@@ -315,7 +308,6 @@ def today_agenda(user, appointments, today: date, now: datetime, professional_id
             next_marked = True
         item.is_first_visit = bool(item.patient_id) and item.patient_id not in had_visit
         item.has_debt = item.patient_id in in_debt
-        item.chat_session_id = chats.get(item.patient_id)
         # La acción que toca: confirmar lo pendiente; completar lo confirmado que
         # ya empezó. Las demás pasan por «Gestionar».
         item.quick_action = None
@@ -324,6 +316,42 @@ def today_agenda(user, appointments, today: date, now: datetime, professional_id
         elif item.status == Status.CONFIRMED and item.scheduled_at <= now:
             item.quick_action = ('complete', 'Completar')
     return items
+
+
+def agenda_by_hour(items: list, now: datetime) -> list[dict]:
+    """Las citas de `today_agenda()` repartidas en columnas por hora, para la mini
+    agenda horizontal del panel.
+
+    Una columna por hora, de la primera a la última hora con citas (las horas
+    vacías en medio también, para que se lea como una agenda). Cada cita va en la
+    columna de la hora en que **empieza**, en hora local; las que coinciden se
+    apilan. No es proporcional a la duración a propósito: una cita de 15 min sería
+    ilegible y dos profesionales a la misma hora se solaparían; para eso está la
+    agenda semanal.
+
+    `scroll_target` marca la columna donde debe quedar el scroll al abrir el panel:
+    la de la cita en curso, si no la siguiente, si no la hora actual.
+    """
+    if not items:
+        return []
+    by_hour: dict[int, list] = {}
+    for item in items:
+        by_hour.setdefault(timezone.localtime(item.scheduled_at).hour, []).append(item)
+    first, last = min(by_hour), max(by_hour)
+    now_hour = timezone.localtime(now).hour
+    columns = [
+        {'hour': hour, 'label': f'{hour:02d}:00', 'items': by_hour.get(hour, []),
+         'is_now': hour == now_hour, 'scroll_target': False}
+        for hour in range(first, last + 1)
+    ]
+    target = (
+        next((c for c in columns if any(i.is_current for i in c['items'])), None)
+        or next((c for c in columns if any(i.is_next for i in c['items'])), None)
+        or next((c for c in columns if c['is_now']), None)
+    )
+    if target is not None:
+        target['scroll_target'] = True
+    return columns
 
 
 def clinic_professionals(user):

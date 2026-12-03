@@ -3,49 +3,53 @@
 
 {% block title %}Panel · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
 {% block page_heading %}Panel de Control{% endblock %}
-{% block page_subheading %}
-<p class="mt-0.5 hidden text-sm text-content-subtle sm:block">{{ greeting }} · {{ today|date:"D" }}. {{ today|date:"j F" }}</p>
-{% endblock %}
-
-{% block page_actions %}
-<a href="{% url 'appointments:create' %}" class="btn-primary max-sm:px-3" aria-label="Nueva cita">
-    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-    </svg>
-    <span class="hidden sm:inline">Nueva cita</span>
-</a>
-<a href="{% url 'patients:create' %}" class="btn-secondary max-sm:px-3" aria-label="Nuevo paciente">
-    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M18 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM3 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 019.374 21c-2.331 0-4.512-.645-6.374-1.766z" />
-    </svg>
-    <span class="hidden sm:inline">Nuevo paciente</span>
-</a>
-{% endblock %}
 
 {% block content %}
 {% comment %}
-El panel responde a preguntas en orden de urgencia: qué requiere atención ahora
-(franja de alertas, solo si hay algo), cómo va el día (citas por estado y
-pacientes a la izquierda; el dinero a la derecha), qué viene (próximos días y
-ocupación), la agenda de hoy con sus acciones y, al final, cómo va el mes.
+El panel responde a preguntas en orden de urgencia:
+
+- Arriba, dos columnas. A la izquierda, lo de hoy: la agenda por horas (horizontal,
+  con scroll propio) y, debajo, citas por estado y nuevos pacientes. A la derecha, un
+  carril estrecho con lo que requiere atención (una línea por aviso) y lo que viene
+  (próximos 7 días y ocupación de la semana).
+- Debajo, a todo el ancho, el dinero: lo cobrado y lo que falta por cobrar o facturar.
+- Al final, cómo va el mes (calidad de la agenda, servicios, origen, recontactar).
+
+En escritorio el carril es una columna continua que ocupa las dos filas (así no
+queda un hueco bajo los avisos si la agenda es más alta). En móvil va todo en una
+columna y el carril se «deshace» (`contents`) para que sus dos tarjetas se
+intercalen por `order` en el orden de urgencia: avisos, agenda, cifras del día y lo
+que viene. `items-start` evita que una columna estire las tarjetas de la otra.
+
+`grid-cols-1` en móvil NO es redundante: sin columnas declaradas la única columna es
+`auto` y toma el ancho del contenido más largo —la fila de horas de la agenda, que se
+desplaza en horizontal—, ensanchando la página entera más allá de la pantalla (y el
+móvil la alejaba para que cupiera). `grid-cols-1` es `minmax(0, 1fr)`: la columna
+nunca pasa del ancho disponible.
 
 Los datos salen de `core.dashboard` y `billing.metrics`; las plantillas solo
 pintan. La tarjeta de citas se refresca sola por htmx al cambiar de periodo.
 {% endcomment %}
 <section class="space-y-6">
-    {% include 'dashboard/_alerts.html' %}
-
-    <div class="grid gap-4 lg:grid-cols-2">
-        <div class="grid content-start gap-4">
+    <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div class="min-w-0 order-2 lg:order-none lg:col-start-1 lg:row-start-1">
+            {% include 'dashboard/_agenda.html' %}
+        </div>
+        <div class="grid min-w-0 order-3 gap-4 md:grid-cols-2 lg:order-none lg:col-start-1 lg:row-start-2">
             {% include 'dashboard/_appointments_status.html' %}
             {% include 'dashboard/_new_patients.html' %}
         </div>
-        {% include 'dashboard/_revenue_card.html' %}
+        <aside class="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block lg:space-y-6">
+            <div class="order-1 lg:order-none">
+                {% include 'dashboard/_alerts.html' %}
+            </div>
+            <div class="order-4 lg:order-none">
+                {% include 'dashboard/_outlook.html' %}
+            </div>
+        </aside>
     </div>
 
-    {% include 'dashboard/_outlook.html' %}
-
-    {% include 'dashboard/_agenda.html' %}
+    {% include 'dashboard/_revenue_card.html' %}
 
     {% include 'dashboard/_insights.html' %}
 </section>

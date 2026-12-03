@@ -59,14 +59,13 @@ class TestAgenda:
         assert rows[current.pk].quick_action[0] == 'complete'
         assert rows[later.pk].quick_action is None
 
-    def test_primera_visita_y_chat(
+    def test_primera_visita(
         self, admin_user, clinic_a, patient_a, service_a, professional_a, noon, today, base_qs
     ):
         appt = _appt(clinic_a, patient_a, service_a, professional_a, noon)
-        session = ConversationSession.objects.create(phone='600000000', clinic=clinic_a, patient=patient_a)
 
         row = dashboard.today_agenda(admin_user, base_qs, today, noon, None)[0]
-        assert row.is_first_visit and row.chat_session_id == session.id
+        assert row.is_first_visit
 
         _appt(clinic_a, patient_a, service_a, professional_a, noon - timedelta(days=30), status=Status.COMPLETED)
         row = next(a for a in dashboard.today_agenda(admin_user, base_qs, today, noon, None) if a.pk == appt.pk)
@@ -189,3 +188,81 @@ class TestPanelCompleto:
         assert response.status_code == 200
         assert 'Requiere atención' in html and 'Agenda de hoy' in html
         assert 'Próximos 7 días' in html and 'Ocupación de la semana' in html
+
+
+class TestAgendaPorHoras:
+    """`agenda_by_hour()`: la mini agenda horizontal del panel. Pura, sin base de datos."""
+
+    @staticmethod
+    def _item(hour, minute=0, *, current=False, nxt=False):
+        from datetime import datetime
+        from types import SimpleNamespace
+
+        at = timezone.make_aware(datetime(2026, 12, 3, hour, minute))
+        return SimpleNamespace(scheduled_at=at, is_current=current, is_next=nxt)
+
+    def _now(self, hour):
+        from datetime import datetime
+
+        return timezone.make_aware(datetime(2026, 12, 3, hour, 5))
+
+    def test_sin_citas_no_hay_columnas(self):
+        assert dashboard.agenda_by_hour([], self._now(10)) == []
+
+    def test_una_columna_por_hora_incluidas_las_vacias(self):
+        items = [self._item(9), self._item(9, 30), self._item(12, 15)]
+        columns = dashboard.agenda_by_hour(items, self._now(8))
+        assert [c['label'] for c in columns] == ['09:00', '10:00', '11:00', '12:00']
+        assert [len(c['items']) for c in columns] == [2, 0, 0, 1]
+
+    def test_el_scroll_va_a_la_cita_en_curso_antes_que_a_la_siguiente(self):
+        items = [self._item(9, current=True), self._item(11, nxt=True)]
+        columns = dashboard.agenda_by_hour(items, self._now(11))
+        assert [c['label'] for c in columns if c['scroll_target']] == ['09:00']
+        assert [c['label'] for c in columns if c['is_now']] == ['11:00']
+
+    def test_sin_cita_en_curso_el_scroll_va_a_la_siguiente(self):
+        items = [self._item(9), self._item(12, nxt=True)]
+        columns = dashboard.agenda_by_hour(items, self._now(10))
+        assert [c['label'] for c in columns if c['scroll_target']] == ['12:00']
+
+
+@pytest.mark.django_db
+class TestAgendaPorDefecto:
+    """La agenda de hoy enseña por defecto las citas de quien mira."""
+
+    def test_por_defecto_las_mias_y_todos_es_explicito(
+        self, client, admin_user, staff_user, clinic_a, patient_a, service_a, professional_a
+    ):
+        other = staff_user.professional_profile
+        mine = _appt(clinic_a, patient_a, service_a, professional_a, timezone.now())
+        theirs = _appt(clinic_a, patient_a, service_a, other, timezone.now())
+        client.force_login(admin_user)
+
+        default = client.get(reverse('core:dashboard'))
+        assert default.context['agenda_professional'] == professional_a.pk
+        assert default.context['agenda_is_mine']
+        assert {a.pk for a in default.context['agenda']} == {mine.pk}
+
+        everyone = client.get(reverse('core:dashboard'), {'profesional': 'todos'})
+        assert everyone.context['agenda_professional'] is None
+        assert {a.pk for a in everyone.context['agenda']} == {mine.pk, theirs.pk}
+
+        other_one = client.get(reverse('core:dashboard'), {'profesional': other.pk})
+        assert {a.pk for a in other_one.context['agenda']} == {theirs.pk}
+        assert not other_one.context['agenda_is_mine']
+
+
+@pytest.mark.django_db
+class TestSelectorDeProfesional:
+    def test_con_un_solo_profesional_activo_no_hay_selector(
+        self, client, admin_user, staff_user, professional_a
+    ):
+        other = staff_user.professional_profile
+        client.force_login(admin_user)
+        assert 'id="agenda-profesional"' in client.get(reverse('core:dashboard')).content.decode()
+
+        other.is_active = False
+        other.save()
+        html = client.get(reverse('core:dashboard')).content.decode()
+        assert 'id="agenda-profesional"' not in html

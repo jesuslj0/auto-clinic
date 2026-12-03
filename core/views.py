@@ -2,7 +2,7 @@ import math
 
 from django.conf import settings
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
 from django.db.models import Q
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -38,8 +38,8 @@ from core.dashboard import (
     appointments_by_status,
     booking_sources,
     clinic_professionals,
+    agenda_by_hour,
     dashboard_alerts,
-    greeting,
     month_quality,
     new_patients_summary,
     patients_to_recontact,
@@ -573,20 +573,37 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 
         # Selector de profesional de la agenda. Solo se ofrece si hay más de uno
         # y solo acepta un id que sea de la clínica: lo demás se ignora.
+        # Sin elegir nada, la agenda es la de quien mira, si tiene ficha de
+        # profesional (lo normal es querer ver tus citas); «todos» es una opción
+        # explícita (`?profesional=todos`), y quien no tiene ficha ve las de todos.
         professionals = clinic_professionals(user)
+        # El selector solo ofrece a quien está en activo (ficha y usuario): con un solo
+        # profesional activo no se pinta, aunque haya otros dados de baja.
+        selectable = [p for p in professionals if p.is_active and p.user.is_active]
+        professional_ids = {p.pk for p in selectable}
         try:
-            agenda_professional = int(self.request.GET.get('profesional', ''))
-        except ValueError:
-            agenda_professional = None
-        if agenda_professional not in {p.pk for p in professionals}:
-            agenda_professional = None
+            own_professional = user.professional_profile.pk
+        except ObjectDoesNotExist:
+            own_professional = None
+        if own_professional not in professional_ids:
+            own_professional = None
+        chosen = self.request.GET.get('profesional')
+        if chosen is None or chosen == '':
+            agenda_professional = own_professional
+        else:
+            try:
+                agenda_professional = int(chosen)
+            except ValueError:
+                agenda_professional = None      # «todos» o cualquier otra cosa
+            if agenda_professional not in professional_ids:
+                agenda_professional = None
 
         new_patients = new_patients_summary(user, today)
+        agenda = today_agenda(user, appointments, today, now, agenda_professional)
 
         context.update(
             {
                 'today': today,
-                'greeting': greeting(now),
                 'month_start': month_start,
                 'month_end': month_end,
                 'today_schedule': today_schedule,
@@ -607,9 +624,12 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 'new_patients': new_patients,
                 'revenue': revenue,
                 'alerts': dashboard_alerts(user, appointments, revenue, today, now),
-                'agenda': today_agenda(user, appointments, today, now, agenda_professional),
-                'agenda_professionals': professionals,
+                'agenda': agenda,
+                # La misma agenda en columnas por hora, para la mini agenda horizontal.
+                'agenda_hours': agenda_by_hour(agenda, now),
+                'agenda_professionals': selectable,
                 'agenda_professional': agenda_professional,
+                'agenda_is_mine': agenda_professional is not None and agenda_professional == own_professional,
                 'now': now,
                 'upcoming': upcoming_days(appointments, today),
                 'occupancy': week_occupancy(professionals, appointments, today),

@@ -137,7 +137,9 @@ class TestDashboardView:
             status=Appointment.Status.PENDING,
         )
 
-        response = client.get(reverse('core:dashboard'))
+        # La cita no tiene profesional y la agenda enseña por defecto las de quien
+        # mira: se pide la de todo el equipo.
+        response = client.get(reverse('core:dashboard'), {'profesional': 'todos'})
         content = response.content.decode()
 
         assert response.status_code == 200
@@ -210,9 +212,18 @@ class TestGreeting:
         assert greeting(now) == text
 
     @pytest.mark.django_db
-    def test_subtitle_shows_greeting_and_short_date(self, client, admin_user):
+    def test_topbar_shows_greeting_and_date_on_every_page(self, client, admin_user):
+        """El saludo y la fecha van en la barra superior, no bajo el título del Panel."""
+        from django.utils import dateformat, timezone
+
+        from core.dashboard import greeting
+
         client.force_login(admin_user)
-        response = client.get(reverse('core:dashboard'))
-        html = response.content.decode()
-        assert f"{response.context['greeting']} · " in html
+        today = dateformat.format(timezone.localdate(), 'l, j \\d\\e F')
+        for url in (reverse('core:dashboard'), reverse('patients:list')):
+            response = client.get(url)
+            html = response.content.decode()
+            assert response.context['topbar_greeting'] == greeting(timezone.now())
+            assert f"{response.context['topbar_greeting']}, {admin_user.first_name}" in html
+            assert today[0].upper() + today[1:] in html
         assert 'necesita tu atención' not in html
