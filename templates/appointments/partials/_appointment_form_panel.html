@@ -20,7 +20,7 @@ errores de validación sin que el panel parpadee ni se cierre.
     <span>Hueco marcado: <strong class="font-semibold">{{ slot_label }}</strong></span>
 </p>
 {% else %}
-<p class="mb-5 text-sm text-content-subtle">La cita se crea en estado pendiente. La hora se interpreta en el horario de la clínica.</p>
+<p class="mb-5 text-sm text-content-subtle">La cita se crea confirmada y, si está activado el aviso por WhatsApp, se le notifica al paciente. La hora se interpreta en el horario de la clínica.</p>
 {% endif %}
 
 {% include 'appointments/partials/_appointment_form.html' %}

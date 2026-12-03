@@ -18,6 +18,12 @@ tiene que existir antes de que Alpine arranque.{% endcomment %}
 
 {% block title %}Nueva cita · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
 {% block page_heading %}Nueva cita{% endblock %}
+{% block page_actions %}
+<a href="{{ back_url }}" class="btn-secondary max-sm:px-3" aria-label="Volver">
+    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
+    <span class="hidden sm:inline">Volver</span>
+</a>
+{% endblock %}
 
 {% block content %}
 <div class="mx-auto max-w-2xl">
@@ -25,7 +31,7 @@ tiene que existir antes de que Alpine arranque.{% endcomment %}
 
         <div class="border-b border-line px-4 py-6 sm:px-8">
             <h2 class="text-lg font-semibold text-content">Datos de la cita</h2>
-            <p class="mt-1 text-sm text-content-subtle">La cita se crea en estado pendiente. La hora se interpreta en el horario de la clínica.</p>
+            <p class="mt-1 text-sm text-content-subtle">La cita se crea confirmada y, si está activado el aviso por WhatsApp, se le notifica al paciente. La hora se interpreta en el horario de la clínica.</p>
         </div>
 
         <div class="px-4 py-7 sm:px-8">

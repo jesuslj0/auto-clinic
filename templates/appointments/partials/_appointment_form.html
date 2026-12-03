@@ -51,6 +51,7 @@ Lo que sí sale de aquí son **los datos**: las dos listas precargadas, en sendo
     {% endif %}
 >
     {% csrf_token %}
+    {% if back_url and not is_panel %}<input type="hidden" name="volver" value="{{ back_url }}">{% endif %}
 
     {% if form.non_field_errors %}
     <div class="rounded-xl bg-danger-soft px-4 py-3 ring-1 ring-danger-line" role="alert">
@@ -188,7 +189,7 @@ Lo que sí sale de aquí son **los datos**: las dos listas precargadas, en sendo
             Cancelar
         </button>
         {% else %}
-        <a href="{% url 'appointments:calendar' %}" class="btn-secondary inline-flex items-center gap-2">
+        <a href="{% if back_url %}{{ back_url }}{% else %}{% url 'appointments:calendar' %}{% endif %}" class="btn-secondary inline-flex items-center gap-2">
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
             </svg>

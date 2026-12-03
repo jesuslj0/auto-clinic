@@ -42,6 +42,7 @@ from clinical.models import (
 from clinical.procedures import describe_recorded, record_procedures
 from core.authentication import ClinicAgent
 from core.mixins import BulkCreateMixin, BulkUpdateMixin, ClinicAdminRequiredMixin, ExportMixin, is_clinic_admin
+from core.navigation import back_url
 from core.permissions import IsAgentClinicKey, IsStaffOrAdmin
 from agent.services import patient_chat_access
 from patients import foot_map
@@ -1518,6 +1519,8 @@ class PatientCreateView(LoginRequiredMixin, CreateView):
         context = super().get_context_data(**kwargs)
         context['section'] = 'patients'
         context['next_url'] = self.request.GET.get('next', '')
+        # «Volver» y «Cancelar»: a la página de la que se vino (ver core.navigation).
+        context['back_url'] = back_url(self.request, reverse('patients:list'))
         return context
 
     def form_valid(self, form):

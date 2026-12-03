@@ -55,6 +55,7 @@ from audit.mixins import AccessLogMixin, log_access
 from audit.models import AccessLog
 from core.authentication import ClinicAgent
 from core.mixins import BulkCreateMixin, BulkUpdateMixin, ClinicAdminRequiredMixin, ExportMixin, is_clinic_admin
+from core.navigation import back_url
 from core.models import Clinic, TOTPDevice
 from core.permissions import IsAgentClinicKey, IsStaffOrAdmin
 from notifications.whatsapp_notices import notice_blocker
@@ -865,6 +866,8 @@ class AppointmentCreateView(LoginRequiredMixin, FormView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['section'] = 'appointments'
+        # «Volver» y «Cancelar»: a la página de la que se vino (ver core.navigation).
+        context['back_url'] = back_url(self.request, reverse('appointments:calendar'))
         # Enlace de alta rápida de paciente que vuelve a este mismo form.
         new_patient_next = self.request.get_full_path()
         context['new_patient_url'] = f"{reverse_lazy('patients:create')}?{urlencode({'next': new_patient_next})}"
