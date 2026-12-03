@@ -268,8 +268,8 @@ sería marcado inválido.
                             {% for appointment in day_info.cards %}
                                 <button
                                     type="button"
-                                    style="top: {{ appointment.top_pct }}%; height: {{ appointment.height_pct }}%; min-height: 16px; left: calc({{ appointment.col_left|default:0 }}% + 2px); width: calc({{ appointment.col_width|default:100 }}% - 4px); border-left-color: {{ appointment.dot_color }}; background-color: {{ appointment.dot_color }}26;"
-                                    class="pointer-events-auto absolute flex flex-col justify-center overflow-hidden rounded-md border-l-4 px-1.5 text-left shadow-sm ring-1 ring-line transition hover:z-20 hover:shadow-md active:scale-[0.99]"
+                                    style="top: {{ appointment.top_pct }}%; height: {{ appointment.height_pct }}%; min-height: 16px; left: calc({{ appointment.col_left|default:0 }}% + 2px); width: calc({{ appointment.col_width|default:100 }}% - 4px); background-color: color-mix(in srgb, {{ appointment.dot_color }} 20%, rgb(var(--c-surface)));"
+                                    class="pointer-events-auto absolute flex flex-col justify-center overflow-hidden rounded-md px-1.5 text-left shadow-sm ring-1 ring-line transition hover:z-20 hover:shadow-md active:scale-[0.99]"
                                     title="{{ appointment.patient|default:appointment.patient_name|default:'Sin paciente' }} · {{ appointment.service|default:appointment.service_name }} · {{ appointment.scheduled_at|date:'H:i' }}–{{ appointment.get_end_datetime|date:'H:i' }} · {{ appointment.get_status_display }}"
                                     hx-get="{% url 'core:appointment-quick-detail' appointment.id %}"
                                     hx-target="#calendar-panel-content"
@@ -282,7 +282,8 @@ sería marcado inválido.
                                     {% comment %}Adaptativa: una línea (punto de estado + nombre + hora) y,
                                     si la cita dura 45 min o más, el servicio y el tramo en una segunda.
                                     El detalle completo, en el `title` y al pulsar. El estado es SOLO el
-                                    punto; el color de la tarjeta es el del servicio.{% endcomment %}
+                                    punto; el color de la tarjeta es el del servicio, suave y opaco (mezclado con la
+                                    superficie, sin banda lateral).{% endcomment %}
                                     <span class="flex min-w-0 items-center gap-1 leading-4">
                                         <span class="h-2 w-2 flex-shrink-0 rounded-full {{ appointment.status|status_dot }}"></span>
                                         <span class="truncate text-[11px] font-semibold text-content">{{ appointment.patient|default:appointment.patient_name|default:"Sin paciente" }}</span>

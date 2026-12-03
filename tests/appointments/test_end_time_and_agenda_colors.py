@@ -193,7 +193,9 @@ class TestRejillaDeLaAgenda:
         assert float(tarjeta.height_pct) == pytest.approx(25.0)
         assert tarjeta.tall is True
         html = response.content.decode()
-        assert 'border-left-color: #ff0000' in html
+        # El color del servicio es el fondo de la tarjeta (suave, sin banda lateral).
+        assert 'color-mix(in srgb, #ff0000 20%' in html
+        assert 'border-left-color' not in html
         assert 'bg-emerald-500' in html  # confirmada: el estado es el punto
 
     def test_una_cita_fuera_de_horario_amplia_el_rango(
