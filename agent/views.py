@@ -555,9 +555,21 @@ class ChatInboxView(LoginRequiredMixin, TemplateView):
         return context
 
     def _get_active_session(self, sessions):
+        """El hilo abierto, buscado entre TODAS las conversaciones de la clínica.
+
+        Los filtros (`q`, «Solo sin leer») recortan la lista, no el hilo: el
+        formulario de filtros se envía a la URL del hilo abierto, y ese hilo ya
+        está leído (abrirlo lo marca), así que buscarlo dentro de la lista
+        filtrada daba 404 al marcar «Solo sin leer». Mismo criterio que las
+        acciones del hilo (`ChatSessionActionMixin`): clínica propia, sin el
+        hilo de pruebas.
+        """
         session_id = self.kwargs.get('session_id')
         if session_id:
-            return get_object_or_404(sessions, pk=session_id)
+            base = scope_to_clinic(
+                ConversationSession.objects.select_related('patient', 'clinic'), self.request.user
+            ).exclude(is_test=True)
+            return get_object_or_404(base, pk=session_id)
         return None
 
     def _get_message_limit(self):

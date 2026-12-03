@@ -5,7 +5,7 @@ pieza se refresca en caliente y no debe quitarle el foco a quien está buscando.
 {% endcomment %}
 <div data-session-list class="min-h-0 flex-1 divide-y divide-line overflow-y-auto">
     {% for session in sessions %}
-    {% include 'agent/_session_row.html' with session=session query=query active_session_id=active_session_id %}
+    {% include 'agent/_session_row.html' with session=session query=query only_unread=only_unread active_session_id=active_session_id %}
     {% empty %}
     <div class="px-6 py-12 text-center">
         <p class="text-sm font-medium text-content">No hay conversaciones.</p>

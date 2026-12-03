@@ -136,6 +136,54 @@ class TestChatInboxFilters:
         assert session_with_messages in sessions
         assert read_session not in sessions
 
+    def test_unread_filter_with_a_thread_open_keeps_the_thread(
+        self, client, staff_user, session_with_messages, clinic_a
+    ):
+        """Marcar «Solo sin leer» con un hilo abierto envía el filtro a la URL del hilo.
+
+        Ese hilo ya está leído (abrirlo lo marca), así que no sale en la lista
+        filtrada; antes se buscaba ahí y daba 404.
+        """
+        other = ConversationSession.objects.create(clinic=clinic_a, phone="+34611000444")
+        record_message(
+            clinic=clinic_a, session=other, direction=ChatMessage.Direction.INBOUND,
+            sender=ChatMessage.Sender.PATIENT, body="¿Seguís abiertos?",
+        )
+        client.force_login(staff_user)
+        url = reverse('agent:chat-thread', args=[session_with_messages.id])
+        client.get(url)  # abrirlo lo deja leído
+
+        response = client.get(url, {'unread': '1'})
+
+        assert response.status_code == 200
+        assert response.context['active_session'] == session_with_messages
+        sessions = list(response.context['sessions'])
+        assert other in sessions
+        assert session_with_messages not in sessions
+
+    def test_search_with_a_thread_open_keeps_the_thread(
+        self, client, staff_user, session_with_messages
+    ):
+        client.force_login(staff_user)
+        url = reverse('agent:chat-thread', args=[session_with_messages.id])
+
+        response = client.get(url, {'q': 'nadie-coincide'})
+
+        assert response.status_code == 200
+        assert response.context['active_session'] == session_with_messages
+        assert list(response.context['sessions']) == []
+
+    def test_thread_of_another_clinic_is_still_404(self, client, staff_user, session_other_clinic):
+        client.force_login(staff_user)
+        url = reverse('agent:chat-thread', args=[session_other_clinic.id])
+        assert client.get(url, {'unread': '1'}).status_code == 404
+
+    def test_rows_keep_the_unread_filter(self, client, staff_user, session_with_messages):
+        client.force_login(staff_user)
+        html = client.get(reverse('agent:chat-inbox'), {'unread': '1'}).content.decode()
+        thread_url = reverse('agent:chat-thread', args=[session_with_messages.id])
+        assert f'href="{thread_url}?unread=1"' in html
+
     def test_sessions_without_messages_go_last(self, client, staff_user, session_with_messages, clinic_a):
         mute_session = ConversationSession.objects.create(clinic=clinic_a, phone="+34611000333")
         client.force_login(staff_user)
