@@ -71,6 +71,11 @@ Ficha del paciente. Piezas:
                 Ver chat y enviar plantilla
             </a>
             <p class="text-center text-xs text-content-subtle">Ventana de 24 h cerrada: solo puedes enviarle una plantilla aprobada. El texto libre, las imágenes y los audios esperan a que vuelva a escribir.</p>
+            {% elif chat_state == 'never_wrote' and not start_blocker %}
+            <form method="post" action="{% url 'patients:start-conversation' patient.pk %}">{% csrf_token %}
+                <button type="submit" class="btn-primary w-full">Iniciar conversación</button>
+            </form>
+            <p class="text-center text-xs text-content-subtle">Aún no ha escrito: se le enviará la plantilla de inicio de conversación de la clínica (mensaje de pago de WhatsApp).</p>
             {% else %}
             <button type="button" disabled class="btn-primary w-full">
                 <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
@@ -79,7 +84,7 @@ Ficha del paciente. Piezas:
                 Enviar mensaje
             </button>
             <p class="text-center text-xs text-content-subtle">
-                {% if chat_state == 'no_phone' %}Este paciente no tiene teléfono.{% else %}Aún no ha escrito, así que no hay conversación. WhatsApp no permite iniciarla con texto libre.{% endif %}
+                {% if chat_state == 'no_phone' %}Este paciente no tiene teléfono.{% else %}Aún no ha escrito, así que no hay conversación. WhatsApp no permite iniciarla con texto libre. {{ start_blocker }}{% endif %}
             </p>
             {% endif %}
 

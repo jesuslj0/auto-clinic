@@ -146,10 +146,22 @@ class InvoiceShareView(InvoiceActionMixin):
         if invoice.patient_id:
             session, chat_state = patient_chat_access(invoice.patient)
         sent, send_error = False, ''
-        if chat_state == 'open' and request.POST.get('send') == 'whatsapp':
+        wants_whatsapp = request.POST.get('send') == 'whatsapp'
+        if chat_state == 'open' and wants_whatsapp:
             try:
                 send_staff_message(session=session, body=share.whatsapp_text(link, url))
             except WhatsAppError as exc:
+                send_error = str(exc)
+            else:
+                sent = True
+                share.mark_sent(link, InvoiceShareLink.Channel.WHATSAPP)
+        elif chat_state in ('closed', 'never_wrote') and wants_whatsapp:
+            # Sin ventana de 24 h solo vale la plantilla «envío de factura» de la clínica.
+            from agent.outreach import send_invoice_template
+
+            try:
+                send_invoice_template(invoice=invoice, link=link, url=url)
+            except (WhatsAppError, ValueError) as exc:
                 send_error = str(exc)
             else:
                 sent = True

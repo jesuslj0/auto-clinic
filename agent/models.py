@@ -590,6 +590,8 @@ class WhatsAppTemplate(models.Model):
         BOOKING_CONFIRMED = 'booking_confirmed', 'Aviso de cita confirmada'
         BOOKING_CHANGED = 'booking_changed', 'Aviso de cambio de cita'
         BOOKING_CANCELLED = 'booking_cancelled', 'Aviso de cita cancelada'
+        INVOICE_SHARE = 'invoice_share', 'Envío de factura'
+        CONVERSATION_START = 'conversation_start', 'Inicio de conversación'
 
     HEADER_MAX_LENGTH = 60
     BODY_MAX_LENGTH = 1024
@@ -631,8 +633,8 @@ class WhatsAppTemplate(models.Model):
         'datos de cada variable',
         default=dict,
         blank=True,
-        help_text='Para el envío automático (recordatorio o aviso de cita): qué dato de la cita va en cada {{n}} '
-                  '(claves de appointments.reminder_fields).',
+        help_text='Para el envío automático: qué dato va en cada {{n}} (claves de appointments.reminder_fields '
+                  'para citas, de agent.template_fields para factura e inicio de conversación).',
     )
     status = models.CharField('estado', max_length=10, choices=Status.choices, default=Status.DRAFT)
     rejection_reason = models.CharField('motivo del rechazo', max_length=255, blank=True)
@@ -734,10 +736,11 @@ class WhatsAppTemplate(models.Model):
 
     def reminder_map_problem(self):
         """Por qué el mapeo de variables no sirve para enviar, o '' si está completo."""
-        from appointments.reminder_fields import BY_KEY
+        from agent.template_fields import valid_keys
 
+        keys = valid_keys(self.purpose)
         for number in self.variables:
-            if (self.variable_map or {}).get(str(number)) not in BY_KEY:
+            if (self.variable_map or {}).get(str(number)) not in keys:
                 return f'Falta elegir qué dato va en {{{{{number}}}}}.'
         return ''
 

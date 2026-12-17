@@ -441,8 +441,7 @@ aún). Reglas:
 - **Libro de facturas emitidas (`billing/ledger.py`):** emitidas y rectificativas por fecha de expedición, una fila
   por tipo de IVA, anuladas a cero (sin huecos en la numeración); CSV como el de recibidas. «Libros registro» en el
   menú (`section='ledgers'`) con pestañas Emitidas / Recibidas.
-- **Pendiente:** envío a la AEAT (Verifactu real), plantilla de WhatsApp para enviar la factura fuera de la ventana
-  de 24 h, email (no hay SMTP en prod).
+- **Pendiente:** envío a la AEAT (Verifactu real), email (no hay SMTP en prod).
 
 ### Exportación de datos (`exports`)
 
@@ -635,6 +634,17 @@ state Meta gave each one: `draft` → `pending` → `approved` / `rejected` (als
   Without it the tab still lets staff draft templates.
 - Registered in the audit trail. No REST API, nothing n8n can reach.
 
+**Two more automatic uses, started by staff (not by a clock or an appointment):** `invoice_share`
+(«Envío de factura») and `conversation_start` («Inicio de conversación»), marked in the same «Usar como…» flow and with
+the same switch (no template marked = that send does not exist; the panel says so). Their variable data are a closed
+list per use in `agent/template_fields.py` (patient/clinic name, clinic phone/address; invoice number, link, link
+expiry): never service, amount or clinical data (the message goes through Meta; the personal link already did in free
+text). The logic lives in `agent/outreach.py`: `start_conversation(patient)` (button «Iniciar conversación» in the
+patient file, `patients:start-conversation`, only when the patient never wrote; creates the thread, links the patient,
+sends as `staff`) and `send_invoice_template()` (the invoice «Enviar por WhatsApp (plantilla)» button, only when the
+window is closed or there is no thread; with the window open the free text still goes). A missing datum sends
+nothing. Both are paid sends. Tests: `tests/agent/test_outreach_templates.py`.
+
 **Sending one to a patient.** With the 24 h window closed (`can_send_free_text` false)
 the composer swaps the text box for a template picker (`_composer.html` +
 `static/js/chat_template_picker.js`); with it open there is no picker, since a template
@@ -644,8 +654,8 @@ records a `ChatMessage` of type `template` (body = header + filled body + footer
 template name/language/values) and ends `sent`/`failed`. Only `is_sendable` templates
 (`approved`, no unsupported components) of the thread's own clinic, one non-empty value
 per variable (flattened to one line: Meta refuses newlines in variables). Only body
-parameters are supported. A session must already exist: starting a conversation with a
-patient who never wrote is not built (the patient file says so).
+parameters are supported. A session must already exist for the picker; starting a
+conversation with a patient who never wrote is the `conversation_start` use above.
 
 ### REST API
 
@@ -790,7 +800,7 @@ is enforced nightly. Rules:
   masked) — never `queryset.delete()` — plus one summary `ChangeLog` per clinic (counts, date range,
   `photos_kept`; no text). Each thread is purged in its own transaction under `select_for_update`
   and re-checked, so a patient who writes meanwhile is skipped.
-- The field is not in the clinic form yet (Django admin only); the clinic's privacy policy should
+- The field is in the clinic form («Configuración → Clínica»); the clinic's privacy policy should
   state the same period.
 
 **24 h reminder by WhatsApp (`notifications/whatsapp_reminders.py`).** Django sends it, not

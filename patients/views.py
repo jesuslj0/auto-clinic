@@ -400,6 +400,10 @@ class PatientTabView(PatientScopedMixin, AccessLogMixin, LoginRequiredMixin, Det
         context['active_tab'] = self.tab
         context['panel_template'] = self.panel_template
         context['chat_session'], context['chat_state'] = patient_chat_access(self.object)
+        if context['chat_state'] == 'never_wrote':
+            from agent.outreach import conversation_start_blocker
+
+            context['start_blocker'] = conversation_start_blocker(self.object)
         alerts = self.get_active_alerts()
         context['active_alerts'] = alerts
         context['active_alerts_display'] = self.get_active_alerts_display()
@@ -1732,3 +1736,42 @@ class PatientProcedureCreateView(
         )
         messages.success(request, f'{describe_recorded(procedures)}.')
         return redirect('patients:tab-procedures', id=self.object.pk)
+
+
+class PatientStartConversationView(LoginRequiredMixin, View):
+    """Abre la conversación de WhatsApp con un paciente que nunca ha escrito, con la plantilla de la clínica.
+
+    Solo POST: gasta un envío de pago. La clínica marca la plantilla en Agente → Plantillas
+    («Usar como inicio de conversación»); sin ella no hay botón. Si ya hay hilo no se crea
+    otro: se va a él (con la ventana cerrada, el chat ofrece sus plantillas).
+    """
+
+    http_method_names = ['post']
+
+    def post(self, request, id):
+        from agent.outreach import start_conversation
+        from agent.whatsapp import WhatsAppError
+
+        if request.user.clinic_id is None:
+            raise Http404
+        patient = get_object_or_404(Patient, pk=id, clinic=request.user.clinic)
+        if patient.is_archived:
+            messages.error(request, 'La ficha está archivada: no se le puede enviar nada.')
+            return redirect('patients:detail', id=patient.pk)
+
+        session, state = patient_chat_access(patient)
+        if session is not None:
+            return redirect('agent:chat-thread', session_id=session.id)
+        try:
+            session, _ = start_conversation(patient)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        except WhatsAppError as exc:
+            messages.error(request, f'WhatsApp no ha aceptado el mensaje: {exc}')
+        else:
+            messages.success(
+                request,
+                'Plantilla enviada. Cuando el paciente responda podrás escribirle con normalidad.',
+            )
+            return redirect('agent:chat-thread', session_id=session.id)
+        return redirect('patients:detail', id=patient.pk)

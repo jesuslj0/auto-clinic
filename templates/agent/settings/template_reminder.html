@@ -8,7 +8,7 @@ disponibles, a propósito (ver `appointments/reminder_fields.py`).
 {% endcomment %}
 
 {% block tab_heading %}{{ copy.name }}{% endblock %}
-{% block tab_subheading %}Elige qué dato de cada cita irá en cada variable de «{{ template.name }}».{% endblock %}
+{% block tab_subheading %}Elige qué dato irá en cada variable de «{{ template.name }}».{% endblock %}
 
 {% block tab_content %}
 {{ init|json_script:"reminder-init" }}
@@ -20,7 +20,7 @@ disponibles, a propósito (ver `appointments/reminder_fields.py`).
         <input type="hidden" name="uso" value="{{ purpose }}">
 
         <p class="text-sm text-content-muted">
-            Cada paciente recibirá este mensaje {{ copy.when }}, con los datos de <em>su</em> cita.
+            Cada paciente recibirá este mensaje {{ copy.when }}, con los datos de {% if copy.about %}{{ copy.about }}{% else %}<em>su</em> cita{% endif %}.
             {% if template.purpose == purpose %}<span class="font-medium text-accent-fg">Ya es el «{{ copy.name|lower }}» de la clínica.</span>{% endif %}
         </p>
 
@@ -41,7 +41,7 @@ disponibles, a propósito (ver `appointments/reminder_fields.py`).
         </div>
         <p class="rounded-xl bg-muted px-4 py-3 text-xs text-content-subtle ring-1 ring-line">
             El servicio y los datos clínicos no están en la lista a propósito: el mensaje pasa por los servidores de Meta.
-            Si una cita no tiene el dato elegido (por ejemplo, no tiene profesional), ese mensaje no se envía y queda
+            Si falta el dato elegido (por ejemplo, la cita no tiene profesional), ese mensaje no se envía y queda
             marcado como «No enviado» en el chat del paciente.
         </p>
         {% else %}

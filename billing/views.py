@@ -455,12 +455,22 @@ class PatientInvoiceDetailView(
             context['rectification'] = invoice.rectification if invoice.is_issued else None
             context['share_links'] = list(invoice.share_links.all()[:5])
             chat_open = False
+            chat_template = False
             if invoice.is_issued and invoice.patient_id:
+                from agent.models import WhatsAppTemplate
+                from agent.outreach import active_template, has_whatsapp
                 from agent.services import patient_chat_access
 
                 _, chat_state = patient_chat_access(invoice.patient)
                 chat_open = chat_state == 'open'
+                # Ventana cerrada o conversación sin abrir: sale con la plantilla de la clínica, si la hay.
+                chat_template = (
+                    chat_state in ('closed', 'never_wrote')
+                    and has_whatsapp(invoice.clinic)
+                    and active_template(invoice.clinic, WhatsAppTemplate.Purpose.INVOICE_SHARE) is not None
+                )
             context['chat_open'] = chat_open
+            context['chat_template'] = chat_template
         return context
 
 

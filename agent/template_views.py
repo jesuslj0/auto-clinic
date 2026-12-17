@@ -15,7 +15,7 @@ from agent.forms import WhatsAppTemplateForm
 from agent.models import WhatsAppTemplate
 from agent.settings_views import AgentSettingsMixin
 from agent.whatsapp import WhatsAppError
-from appointments.reminder_fields import default_map, fields_for
+from agent.template_fields import default_map, fields_for
 
 Status = WhatsAppTemplate.Status
 Purpose = WhatsAppTemplate.Purpose
@@ -46,6 +46,20 @@ PURPOSE_COPY = {
         'action': 'Usar como aviso de cancelación',
         'when': 'cuando la clínica le cancela la cita',
         'hint': 'No se envía si cancela el propio paciente ni cuando una cita sin confirmar caduca.',
+    },
+    Purpose.INVOICE_SHARE: {
+        'name': 'Envío de factura',
+        'action': 'Usar como envío de factura',
+        'when': 'cuando envías su factura por WhatsApp y su ventana de 24 h está cerrada o aún no ha escrito',
+        'hint': 'Pon el enlace en una variable. El mensaje no lleva servicios ni importe: eso solo está en el PDF.',
+        'about': 'su factura',
+    },
+    Purpose.CONVERSATION_START: {
+        'name': 'Inicio de conversación',
+        'action': 'Usar como inicio de conversación',
+        'when': 'cuando abres la conversación desde su ficha (solo si nunca ha escrito)',
+        'hint': 'Un saludo breve y una invitación a responder: Meta suele revisarla como marketing.',
+        'about': 'su ficha',
     },
 }
 
@@ -279,7 +293,7 @@ class TemplateReminderView(TemplateScopedMixin, View):
             messages.error(request, f'No se puede usar así. {reason}')
             return redirect('agent_settings:templates')
         keep = template.variable_map if template.purpose == purpose else None
-        chosen = keep or default_map(template.variables)
+        chosen = keep or default_map(purpose, template.variables)
         return self._render(request, template, purpose, chosen)
 
     def post(self, request, pk):
@@ -321,6 +335,8 @@ class TemplateReminderView(TemplateScopedMixin, View):
         address = ', '.join(part for part in (clinic.address, clinic.city) if part)
         if address:
             examples['clinic_address'] = address
+        if clinic.phone:
+            examples['clinic_phone'] = clinic.phone
         fields = [
             {'key': f.key, 'label': f.label, 'example': examples.get(f.key, f.example)}
             for f in fields_for(purpose)

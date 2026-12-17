@@ -376,8 +376,8 @@ el de «Registrar cobro» vive dentro del panel de la derecha—.
                 <a href="{% url 'billing:invoice-pdf' invoice.pk %}" target="_blank" rel="noopener" class="btn-secondary">Ver PDF</a>
                 {% if invoice.is_issued %}
                 <form method="post" action="{% url 'billing:invoice-share' invoice.pk %}">{% csrf_token %}
-                    <input type="hidden" name="send" value="{% if chat_open %}whatsapp{% else %}copy{% endif %}">
-                    <button type="submit" class="btn-primary">{% if chat_open %}Enviar por WhatsApp{% else %}Crear enlace para el paciente{% endif %}</button>
+                    <input type="hidden" name="send" value="{% if chat_open or chat_template %}whatsapp{% else %}copy{% endif %}">
+                    <button type="submit" class="btn-primary">{% if chat_open %}Enviar por WhatsApp{% elif chat_template %}Enviar por WhatsApp (plantilla){% else %}Crear enlace para el paciente{% endif %}</button>
                 </form>
                 {% endif %}
             </div>

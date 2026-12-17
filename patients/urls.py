@@ -25,6 +25,7 @@ from patients.history_views import (
 )
 from patients.intake_views import PatientFormLinkCreateView, PatientFormLinkRevokeView
 from patients.views import (
+    PatientStartConversationView,
     PatientAlertsTabView,
     PatientArchiveView,
     PatientAnamnesisCreateView,
@@ -209,6 +210,12 @@ urlpatterns = [
     ),
     # Mandar la ficha al móvil del paciente por WhatsApp: enlace de un solo uso con
     # caducidad (`clinical/intake.py`). El que la rellena abre `/ficha/<token>/`.
+    # Abrir conversación de WhatsApp con la plantilla de la clínica (paciente que nunca ha escrito).
+    path(
+        '<int:id>/iniciar-conversacion/',
+        PatientStartConversationView.as_view(),
+        name='start-conversation',
+    ),
     path(
         '<int:id>/enviar-ficha/',
         PatientFormLinkCreateView.as_view(),
