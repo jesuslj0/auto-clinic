@@ -188,9 +188,52 @@ Es el único que pisa producción y pierde lo escrito desde la última copia (ha
 
 ## Lo que NO cubre
 
-- Las **fotos clínicas, firmas de consentimiento y adjuntos de WhatsApp** viven en el
-  bucket privado de Cloudflare R2, no en PostgreSQL. Esta copia no las incluye. Hay que
-  decidir cómo respaldarlas (p. ej. `rclone sync` de R2 a otro bucket de B2 con la misma
-  idea de clave sin borrado).
+- Las **fotos clínicas, firmas y adjuntos** no van en esta copia: tienen la suya (siguiente sección).
 - El volumen `media_files` (logos de clínica): irrelevante, se resube.
 - Los workflows de n8n: se exportan aparte.
+
+## Copia de los archivos de R2 (`files-backup.sh`)
+
+Fotos clínicas, firmas de consentimiento, adjuntos de WhatsApp, fotos de perfil y documentos
+de compras viven en el bucket privado de R2. Tras la copia de la base de datos, el mismo
+contenedor ejecuta `files-backup.sh`:
+
+- **Incremental.** Lista R2 y B2 y copia solo lo que falta. Las claves son UUID inmutables,
+  así que comparar nombres basta. Excluye `exports/` (ZIP temporales, se regeneran).
+- **Cifrado antes de salir**, en tubería (`rclone cat | age | rclone rcat`): el archivo en
+  claro no toca el disco. Misma clave pública `BACKUP_AGE_RECIPIENT`; se sube como `<clave>.age`.
+- **Nunca borra de B2.** Lo que se borra en R2 (notas de voz tras la retención, fotos de
+  perfil sustituidas) caduca en B2 por regla de ciclo de vida, no por el servidor.
+- Un fallo deja `[files] FALLO` en el log, avisa a `BACKUP_FILES_PING_URL` y se reintenta
+  al día siguiente (lo que falló sigue «por copiar»).
+
+### Puesta en marcha
+
+1. **Bucket de B2 aparte** (privado, mismo tipo de cuenta que el de la base de datos).
+2. **Clave de B2 del servidor**, limitada a ese bucket, con `listBuckets`, `listFiles` y
+   `writeFiles` (sin leer ni borrar). Distinta de la de la base de datos.
+3. **Clave de R2 de solo lectura** (*R2 → Manage API tokens → Object Read only*, limitada
+   al bucket de las fotos). Distinta de la que usa Django: si roban el servidor de copias,
+   no pueden escribir ni borrar en R2.
+4. **Reglas de ciclo de vida en B2** (*Bucket Settings → Lifecycle Settings*, «hide after» y
+   «delete after hidden»; B2 no tiene «borrar a los N días» a secas, así que se usa
+   «ocultar a los 90 días» + «borrar a 1 día de oculto»): prefijos `chat-media/` y
+   `patient-photos/`. Sin regla: lo clínico (`lesions`, firmas) y `purchase-docs/`.
+   Alinear el plazo con la política de privacidad de la clínica.
+5. **Variables en Coolify** (servicio `backup`): `R2_BACKUP_ACCESS_KEY_ID`,
+   `R2_BACKUP_SECRET_ACCESS_KEY`, `B2_FILES_KEY_ID`, `B2_FILES_APPLICATION_KEY`,
+   `B2_FILES_BUCKET`; opcional `BACKUP_FILES_PING_URL`. `R2_BUCKET_NAME` y `R2_ENDPOINT_URL`
+   ya existen. **Sin esas variables la copia de archivos falla con aviso; la de la base de
+   datos no se ve afectada.**
+6. Primera prueba: `BACKUP_ON_START=true`, mirar el log (`[files] … copiados N`) y retirar la
+   variable. La primera pasada copia todo y tarda; las siguientes, minutos.
+
+### Restaurar un archivo
+
+```sh
+rclone cat b2files:autoclinic-files-…/<clave>.age | age -d -i clave-privada.txt > archivo
+rclone copyto archivo r2:<bucket>/<clave>     # misma clave: la base de datos solo guarda la clave
+```
+
+Para todo: `rclone lsf -R` en B2, y repetir por cada `.age` quitando el sufijo al subir.
+Hacer una prueba de restauración de un archivo el mismo día que la de la base de datos.

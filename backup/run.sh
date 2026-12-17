@@ -16,6 +16,7 @@ target=$(( hh * 3600 + mm * 60 ))
 
 if [ "${BACKUP_ON_START:-false}" = "true" ]; then
     /usr/local/bin/backup.sh || true
+    /usr/local/bin/files-backup.sh || true
 fi
 
 while true; do
@@ -26,4 +27,6 @@ while true; do
     echo "[backup] próxima copia en ${wait} s (${TIME} ${TZ:-UTC})"
     sleep "$wait"
     /usr/local/bin/backup.sh || true
+    # Los archivos de R2, después de la base de datos (una no depende de la otra).
+    /usr/local/bin/files-backup.sh || true
 done

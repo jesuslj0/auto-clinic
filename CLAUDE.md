@@ -1070,8 +1070,10 @@ marcha, restauración y límites en `backup/README.md`. Reglas:
 - **La retención la hace B2** (reglas de ciclo de vida por prefijo), no el servidor. La clave
   de B2 del servidor es solo `listBuckets,listFiles,writeFiles` (sin borrar ni leer); para
   restaurar se usa otra de lectura, en la máquina de quien restaura.
-- **Cubre solo PostgreSQL.** Las fotos clínicas, firmas y adjuntos de WhatsApp (bucket
-  privado de R2) no tienen copia todavía.
+- **Archivos de R2** (fotos, firmas, adjuntos, compras): `backup/files-backup.sh`, tras el volcado, incremental
+  hacia **otro bucket de B2** con su propia clave (`B2_FILES_*`), cifrado con age en tubería y sin borrar nunca;
+  lo que R2 borra caduca en B2 por ciclo de vida (`chat-media/`, `patient-photos/`). Lee R2 con una clave de solo
+  lectura (`R2_BACKUP_*`). Ver `backup/README.md`.
 - Variables en Coolify: `B2_KEY_ID`, `B2_APPLICATION_KEY`, `B2_BUCKET`,
   `BACKUP_AGE_RECIPIENT`; opcionales `BACKUP_TIME`, `BACKUP_ON_START` (solo para la primera
   prueba) y `BACKUP_PING_URL` (healthchecks.io: avisa si la copia deja de llegar).

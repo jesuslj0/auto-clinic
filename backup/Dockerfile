@@ -7,8 +7,8 @@ FROM postgres:16-alpine
 
 RUN apk add --no-cache rclone age tzdata
 
-COPY backup.sh run.sh /usr/local/bin/
-RUN chmod +x /usr/local/bin/backup.sh /usr/local/bin/run.sh
+COPY backup.sh files-backup.sh run.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/backup.sh /usr/local/bin/files-backup.sh /usr/local/bin/run.sh
 
 # rclone se configura solo con variables de entorno; necesita un sitio donde
 # escribir aunque no guarde nada.
