@@ -13,7 +13,66 @@ Las acciones que cambian estado (cerrar, reabrir) son formularios POST con CSRF,
 no enlaces. Cada ancla (`#episodio-<id>`, `#visita-<id>`) es a donde vuelven las
 vistas tras guardar, para no perder el sitio en una historia larga.
 {% endcomment %}
-<section class="overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+{% comment %}En pantallas anchas, el resumen va a la derecha de los episodios; en el
+resto, encima.{% endcomment %}
+<div class="grid grid-cols-1 items-start gap-6 {% if episodes %}2xl:grid-cols-[minmax(0,1fr)_24rem]{% endif %}">
+{% if episodes %}
+<aside class="space-y-4 2xl:order-2" aria-label="Resumen de la historia">
+    <div class="grid grid-cols-2 gap-4 lg:grid-cols-4 2xl:grid-cols-2">
+        <div class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line">
+            <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Episodios</p>
+            <p class="mt-2 text-xl font-semibold text-content">{{ episodes|length }}</p>
+            <p class="mt-1 text-sm text-content-subtle">{{ open_count }} abierto{{ open_count|pluralize }}</p>
+        </div>
+        <div class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line">
+            <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Visitas</p>
+            <p class="mt-2 text-xl font-semibold text-content">{{ visit_count }}</p>
+        </div>
+        <div class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line">
+            <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Última visita</p>
+            <p class="mt-2 text-xl font-semibold {% if last_visit %}text-content{% else %}text-content-faint{% endif %}">{{ last_visit.occurred_at|date:"j M Y"|default:"Ninguna" }}</p>
+        </div>
+        <div class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line">
+            <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Sin firmar</p>
+            <p class="mt-2 text-xl font-semibold {% if draft_notes %}text-warning{% else %}text-content{% endif %}">{{ draft_notes|length }}</p>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 items-start gap-4 {% if draft_notes %}lg:grid-cols-2 2xl:grid-cols-1{% endif %}">
+        {% if draft_notes %}
+        <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line">
+            <h3 class="text-base font-semibold text-content">Borradores pendientes</h3>
+            <ul class="mt-3 space-y-2">
+                {% for note, visit in draft_notes %}
+                <li>
+                    <a href="{% url 'patients:note-detail' patient.pk note.pk %}" class="block rounded-2xl px-4 py-3 ring-1 ring-line transition hover:bg-muted">
+                        <span class="block truncate text-sm text-content">{{ note.preview }}</span>
+                        <span class="block text-xs text-content-subtle">Visita del {{ visit.occurred_at|date:"j M Y" }}</span>
+                    </a>
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+        <nav class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" aria-label="Índice de episodios">
+            <h3 class="text-base font-semibold text-content">Episodios</h3>
+            <ul class="mt-3 space-y-1">
+                {% for episode in episodes %}
+                <li>
+                    <a href="#episodio-{{ episode.pk }}" class="flex items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-muted">
+                        <span aria-hidden="true" class="h-2 w-2 flex-shrink-0 rounded-full {% if episode.status == 'open' %}bg-emerald-500{% else %}bg-content-faint{% endif %}"></span>
+                        <span class="min-w-0 flex-1 truncate text-sm text-content">{{ episode.reason|default:"Sin motivo indicado" }}</span>
+                        <span class="flex-shrink-0 text-xs text-content-faint">{{ episode.opened_at|date:"M y" }}</span>
+                        <span class="sr-only">({% if episode.status == 'open' %}abierto{% else %}cerrado{% endif %})</span>
+                    </a>
+                </li>
+                {% endfor %}
+            </ul>
+        </nav>
+    </div>
+</aside>
+{% endif %}
+<section class="min-w-0 overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
     <div class="flex flex-col gap-3 border-b border-line px-6 py-5 sm:flex-row sm:items-start sm:justify-between">
         <div>
             <h3 class="text-lg font-semibold text-content">Historia clínica</h3>
@@ -41,9 +100,9 @@ vistas tras guardar, para no perder el sitio en una historia larga.
 
     <div class="divide-y divide-line">
         {% for episode in episodes %}
-        <article id="episodio-{{ episode.pk }}" class="scroll-mt-24 px-6 py-5">
-            <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div class="min-w-0">
+        <article id="episodio-{{ episode.pk }}" class="scroll-mt-32 px-6 py-5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="min-w-[16rem] flex-1">
                     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <p class="min-w-0 whitespace-pre-line break-words text-sm font-semibold text-content">{{ episode.reason|default:"Sin motivo indicado" }}</p>
                         {% if episode.status == 'open' %}
@@ -192,3 +251,4 @@ vistas tras guardar, para no perder el sitio en una historia larga.
         {% endfor %}
     </div>
 </section>
+</div>

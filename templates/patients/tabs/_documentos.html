@@ -1,6 +1,6 @@
 {% comment %}
-Panel «Documentos»: la anamnesis y los consentimientos del paciente, uno debajo del
-otro. Antes eran dos pestañas; se juntaron para que la barra de pestañas quepa.
+Panel «Documentos»: la anamnesis y los consentimientos del paciente, en columnas en
+pantalla ancha (con «Ficha por enlace» a la derecha) y apilados en la estrecha. Antes eran dos pestañas; se juntaron para que la barra de pestañas quepa.
 
 Cada bloque es el parcial de siempre, con su propio botón de alta. Arriba va el de
 «Ficha por enlace» (`#enlaces-ficha`): lo que se manda al móvil del paciente para que
@@ -8,14 +8,14 @@ rellene él mismo lo que está debajo. Las anclas (`#anamnesis`, `#consentimient
 guardar, para no dejar al usuario arriba del todo con el documento recién creado
 por debajo. `scroll-mt-24` deja sitio a la cabecera fija.
 {% endcomment %}
-<div class="space-y-6">
-    <div id="enlaces-ficha" class="scroll-mt-24">
+<div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-2 2xl:grid-cols-3">
+    <div id="enlaces-ficha" class="scroll-mt-24 xl:col-span-2 2xl:order-last 2xl:col-span-1">
         {% include 'patients/tabs/_enlaces_ficha.html' %}
     </div>
-    <div id="anamnesis" class="scroll-mt-24">
+    <div id="anamnesis" class="min-w-0 scroll-mt-24">
         {% include 'patients/tabs/_anamnesis.html' %}
     </div>
-    <div id="consentimientos" class="scroll-mt-24">
+    <div id="consentimientos" class="min-w-0 scroll-mt-24">
         {% include 'patients/tabs/_consentimientos.html' %}
     </div>
 </div>

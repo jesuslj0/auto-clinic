@@ -49,6 +49,7 @@ from patients import foot_map
 from patients.filters import PatientFilter
 from patients.models import Patient, PatientGuardian
 from patients.serializers import PatientSerializer
+from patients.summary import build_summary, procedure_stats
 from patients.forms import GuardianForm, PatientEditForm, PatientForm
 from patients.photos import PHOTO_CACHE_CONTROL, log_photo_view, signed_photo_url
 from patients.services import (
@@ -260,7 +261,7 @@ PATIENT_TABS = [
     # `icon` es el atributo `d` de un único <path> (Heroicons, trazo, 24×24): la
     # barra lo pinta pequeño junto a la etiqueta (`_patient_tabs.html`).
     {
-        'key': 'general', 'label': 'Datos generales', 'url_name': 'patients:detail',
+        'key': 'general', 'label': 'Perfil', 'url_name': 'patients:detail',
         'icon': 'M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z',
     },
     {
@@ -414,7 +415,7 @@ class PatientTabView(PatientScopedMixin, AccessLogMixin, LoginRequiredMixin, Det
 
 
 class PatientDetailView(PatientTabView):
-    """Pestaña «Datos generales»: la URL histórica de la ficha (`patients:detail`)."""
+    """Pestaña «Perfil»: la URL histórica de la ficha (`patients:detail`)."""
 
     tab = 'general'
     panel_template = 'patients/tabs/_general.html'
@@ -432,6 +433,7 @@ class PatientDetailView(PatientTabView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['appointments'] = self.object.appointments.all()
+        context.update(build_summary(self.object, list(context['appointments'])))
         context['guardian_links'] = list(
             self.object.guardian_links.select_related('guardian').order_by('created_at')
         )
@@ -697,6 +699,17 @@ class PatientLesionsTabView(PatientTabView):
         opening = self.default_scene(scenes)
         context.update({
             'lesions': lesions,
+            # La lista de al lado del mapa: activas primero, luego resueltas.
+            'lesion_groups': [
+                ('Activas', sorted(
+                    (l for l in lesions if l.status == Lesion.Status.ACTIVE),
+                    key=lambda l: (l.detected_at, l.pk), reverse=True,
+                )),
+                ('Resueltas', sorted(
+                    (l for l in lesions if l.status == Lesion.Status.RESOLVED),
+                    key=lambda l: (l.resolved_at or l.detected_at, l.pk), reverse=True,
+                )),
+            ],
             'lesion_views': Lesion.View.choices,
             'lesion_lateralities': Lesion.Laterality.choices,
             'lesion_scenes': scenes,
@@ -779,6 +792,7 @@ class PatientProceduresTabView(PatientTabView):
         context['unbilled_count'] = sum(
             1 for procedure in context['procedures'] if procedure.invoice_id is None
         )
+        context.update(procedure_stats(context['procedures']))
         return context
 
 

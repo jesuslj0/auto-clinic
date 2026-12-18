@@ -157,9 +157,9 @@ emite en toda página del panel, aunque no contenga ningún formulario.
             del enlace**: dentro sería un control anidado en otro. Al colapsar, la
             fila se vuelve columna (`.sidebar-collapsed .sidebar-head`) y el botón
             cae bajo el logo, que en 80 px es el único sitio donde cabe.{% endcomment %}
-            <div class="sidebar-pad border-b border-line px-6 py-6">
-                <div class="sidebar-head flex items-start justify-between gap-2">
-                    <a href="/" class="sidebar-brand flex min-w-0 items-center gap-3"
+            <div class="sidebar-head relative overflow-hidden border-b border-line px-[18px] py-6">
+                <div class="flex items-start">
+                    <a href="/" class="flex min-w-0 items-center gap-3"
                        title="{{ request.user.clinic.name|default:'Auto Clinic' }}"
                        aria-label="Inicio · {{ request.user.clinic.name|default:'Auto Clinic' }}">
                         {% if request.user.clinic.logo %}
@@ -173,7 +173,8 @@ emite en toda página del panel, aunque no contenga ningún formulario.
                         {% else %}
                         <span class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-brand-gradient text-lg font-semibold text-white shadow-glow" aria-hidden="true">{{ request.user.clinic.name|default:"Auto Clinic"|slice:":1"|upper }}</span>
                         {% endif %}
-                        <div class="sidebar-label min-w-0">
+                        {# Ancho fijo: el nombre no se vuelve a partir mientras cambia el panel. #}
+                        <div class="sidebar-label sidebar-name w-36 flex-shrink-0 !whitespace-normal">
                             <h1 class="text-lg font-semibold leading-tight text-content break-words">{{ request.user.clinic.name|default:"Auto Clinic" }}</h1>
                             <p class="text-[10px] font-medium uppercase tracking-[0.22em] text-content-faint">Auto Clinic</p>
                         </div>
@@ -186,7 +187,7 @@ emite en toda página del panel, aunque no contenga ningún formulario.
                         data-sidebar-toggle
                         aria-expanded="true"
                         aria-label="Colapsar el menú"
-                        class="flex-shrink-0 rounded-lg p-2 text-content-faint transition hover:bg-muted-strong hover:text-content-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                        class="sidebar-toggle rounded-lg p-2 text-content-faint hover:bg-muted-strong hover:text-content-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                     >
                         {% comment %}Dos iconos y no uno girado: el dibujo es el
                         propio panel —marco con su columna a la izquierda— y girarlo
@@ -207,20 +208,20 @@ emite en toda página del panel, aunque no contenga ningún formulario.
                 </div>
             </div>
 
-            <nav class="no-scrollbar sidebar-pad flex-1 space-y-1 overflow-y-auto px-4 py-6 text-sm font-medium">
+            <nav class="no-scrollbar flex-1 space-y-1 overflow-y-auto px-4 py-6 text-sm font-medium">
                 {% include "partials/_sidebar_nav.html" %}
             </nav>
 
-            <div class="sidebar-pad border-t border-line px-6 py-5">
+            <div class="border-t border-line px-4 py-5">
                 {# Nombre y rol solo con el panel abierto: en 80 px no cabe nada. #}
-                <p class="sidebar-label text-sm font-medium text-content">{{ request.user.get_full_name|default:request.user.email }}</p>
-                <p class="sidebar-label mt-1 text-xs text-content-subtle">{{ request.user.get_role_display|default:"Personal" }}</p>
+                <p class="sidebar-label px-2 text-sm font-medium text-content">{{ request.user.get_full_name|default:request.user.email }}</p>
+                <p class="sidebar-label mt-1 px-2 text-xs text-content-subtle">{{ request.user.get_role_display|default:"Personal" }}</p>
                 {% comment %}«Mi cuenta» va aquí, justo bajo el nombre, y no en la
                 navegación: no es una sección de la clínica sino lo propio de quien
                 ha entrado. Sin condicional a propósito: toda cuenta necesita poder
                 cambiar su contraseña, tenga ficha de profesional o no. Con el panel
                 colapsado se queda en el icono, como el resto del pie.{% endcomment %}
-                <div class="mt-3 -mx-3">
+                <div class="mt-3">
                     <a href="{% url 'core:account' %}" title="Mi cuenta"
                        class="sidebar-action flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition {% if section == 'account' %}bg-brand-soft text-brand-fg{% else %}text-content-subtle hover:bg-muted-strong hover:text-content-muted{% endif %}">
                         <svg class="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
@@ -229,15 +230,15 @@ emite en toda página del panel, aunque no contenga ningún formulario.
                         <span class="sidebar-label">Mi cuenta</span>
                     </a>
                 </div>
-                <div class="mt-3 -mx-3">
+                <div class="mt-3">
                     {% include "partials/_install_app.html" with text_size="text-xs" %}
                 </div>
-                <div class="mt-1 -mx-3">
+                <div class="mt-1">
                     {% include "partials/_theme_toggle.html" with text_size="text-xs" %}
                 </div>
                 {% comment %}Solo abre la confirmación: el POST lo hace el
                 formulario que acompaña al modal, uno para los dos paneles.{% endcomment %}
-                <div class="mt-1 -mx-3">
+                <div class="mt-1">
                     <button type="button" @click="logoutOpen = true"
                             class="sidebar-action flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-content-subtle hover:bg-muted-strong hover:text-content-muted transition"
                             title="Cerrar sesión">
@@ -269,12 +270,12 @@ emite en toda página del panel, aunque no contenga ningún formulario.
             contenido en todos los tamaños: lo único pegajoso es la barra de app.{% endcomment %}
             {% block page_header %}
             <header class="bg-canvas" data-app-pageheader>
-                <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-5 lg:px-8">
+                <div class="mx-auto flex max-w-page items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-5 lg:px-8">
                     <div class="flex min-w-0 items-center gap-2 sm:gap-3">
                         {% comment %}Icono y título. El botón del menú (móvil) vive ahora en
                         el topbar, junto al buscador y el perfil.{% endcomment %}
                         <div class="flex min-w-0 items-start gap-2 sm:gap-3">
-                            {% include 'partials/_section_icon.html' %}
+                            {% block page_icon %}{% include 'partials/_section_icon.html' %}{% endblock %}
                             <div class="min-w-0">
                                 <h2 class="truncate text-base font-semibold text-content sm:text-xl">{% block page_heading %}Panel de la clínica{% endblock %}</h2>
                                 {% block page_subheading %}{% endblock %}
@@ -293,7 +294,7 @@ emite en toda página del panel, aunque no contenga ningún formulario.
             de búsqueda. Una página sin cabecera (la agenda) devuelve el suyo con
             `main_top_padding`.{% endcomment %}
             <main class="flex-1">
-                <div class="mx-auto max-w-7xl px-4 pb-6 sm:px-6 lg:px-8 {% block main_top_padding %}pt-0{% endblock %}">
+                <div class="mx-auto max-w-page px-4 pb-6 sm:px-6 lg:px-8 {% block main_top_padding %}pt-0{% endblock %}">
                     {% if messages %}{% endif %}
                     {% block content %}{% endblock %}
                 </div>

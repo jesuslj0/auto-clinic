@@ -15,8 +15,8 @@ Dos pruebas, y las dos con su regla:
      descarga cada vez que alguien abre la pestaña, aunque no fuera a mirarla.
 {% endcomment %}
 <section class="overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
-    <div class="flex flex-col gap-2 border-b border-line px-6 py-5 sm:flex-row sm:items-start sm:justify-between">
-        <div>
+    <div class="flex flex-wrap items-start justify-between gap-3 border-b border-line px-6 py-5">
+        <div class="min-w-[14rem] flex-1">
             <h3 class="text-lg font-semibold text-content">Consentimientos</h3>
             <p class="mt-1 text-sm text-content-subtle">Documentos firmados por el paciente. Se conserva el texto exacto que aceptó, aunque después se publiquen versiones nuevas.</p>
         </div>
@@ -42,7 +42,7 @@ Dos pruebas, y las dos con su regla:
     <div class="divide-y divide-line">
         {% for consent in consents %}
         <article class="px-6 py-5" x-data="{ open: false }">
-            <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div class="flex flex-wrap items-start justify-between gap-3">
                 <div class="min-w-0">
                     <p class="break-words text-sm font-semibold text-content">{{ consent.version.template.name }}</p>
                     <p class="mt-1 text-sm text-content-subtle">

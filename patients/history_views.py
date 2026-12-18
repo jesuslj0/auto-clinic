@@ -31,6 +31,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Prefetch
 from django.shortcuts import get_object_or_404, redirect
+from django.utils import timezone
 from django.urls import reverse
 from django.views import View
 from django.views.generic import DetailView
@@ -217,6 +218,22 @@ class PatientHistoryTabView(PatientTabView):
         context = super().get_context_data(**kwargs)
         professional = getattr(self.request.user, 'professional_profile', None)
         context['episodes'] = self.build_episodes()
+        # El resumen de al lado sale de lo ya cargado, sin más consultas.
+        visits = [v for episode in context['episodes'] for v in episode.visit_list]
+        context['visit_count'] = len(visits)
+        context['last_visit'] = max(
+            (v for v in visits if v.occurred_at <= timezone.now()),
+            key=lambda v: v.occurred_at, default=None,
+        )
+        context['open_count'] = sum(
+            1 for e in context['episodes'] if e.status == Episode.Status.OPEN
+        )
+        context['draft_notes'] = [
+            (note, visit)
+            for visit in visits
+            for note in visit.note_list
+            if note.status == ClinicalNote.Status.DRAFT
+        ]
         context['can_sign'] = professional is not None
         return context
 

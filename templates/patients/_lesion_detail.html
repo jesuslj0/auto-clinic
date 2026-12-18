@@ -26,7 +26,7 @@ es la página de evolución, que se abre desde aquí.
 {% endcomment %}
 <div
     id="lesion-detalle-panel"
-    class="rounded-2xl bg-muted p-5 ring-1 ring-line focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+    class="rounded-2xl p-5 ring-1 ring-line focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
     tabindex="-1"
     {% comment %}
     El foco entra en el panel al abrirlo: el marcador que lo abrió sigue
@@ -37,9 +37,23 @@ es la página de evolución, que se abre desde aquí.
     {# --- Cabecera ------------------------------------------------------- #}
     <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
-            <h4 class="text-base font-semibold text-content">
-                {{ selected_lesion.get_lesion_type_display }} en {{ selected_lesion.get_anatomical_zone_display|lower }}
-            </h4>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h4 class="text-lg font-semibold text-content">
+                    {{ selected_lesion.get_lesion_type_display }} en {{ selected_lesion.get_anatomical_zone_display|lower }}
+                </h4>
+                {# El color por sí solo no es un dato: va escrito. #}
+                {% if selected_lesion.status == 'active' %}
+                <span class="inline-flex items-center gap-1.5 rounded-full bg-danger-soft px-3 py-1 text-xs font-semibold text-danger ring-1 ring-danger-line">
+                    <span aria-hidden="true" class="h-2 w-2 rounded-full bg-danger"></span>
+                    Activa
+                </span>
+                {% else %}
+                <span class="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-3 py-1 text-xs font-semibold text-success ring-1 ring-success-line">
+                    <span aria-hidden="true" class="h-2 w-2 rounded-full bg-success"></span>
+                    Resuelta el {{ selected_lesion.resolved_at|date:"j/m/Y" }}
+                </span>
+                {% endif %}
+            </div>
             <p class="mt-1 text-sm text-content-subtle">
                 Vista {{ selected_lesion.get_view_display|lower }} · {{ selected_lesion.get_laterality_display|lower }}
             </p>
@@ -58,28 +72,22 @@ es la página de evolución, que se abre desde aquí.
         </a>
     </div>
 
-    {# Estado y fechas. El color por sí solo no es un dato: va escrito. #}
-    <div class="mt-3 flex flex-wrap items-center gap-2">
-        {% if selected_lesion.status == 'active' %}
-        <span class="inline-flex items-center gap-1.5 rounded-full bg-danger-soft px-3 py-1 text-xs font-semibold text-danger ring-1 ring-danger-line">
-            <span aria-hidden="true" class="h-2 w-2 rounded-full bg-danger"></span>
-            Activa
-        </span>
-        {% else %}
-        <span class="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-3 py-1 text-xs font-semibold text-success ring-1 ring-success-line">
-            <span aria-hidden="true" class="h-2 w-2 rounded-full bg-success"></span>
-            Resuelta el {{ selected_lesion.resolved_at|date:"j/m/Y" }}
-        </span>
+    <dl class="mt-4 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3">
+        <div class="rounded-xl bg-muted px-4 py-3">
+            <dt class="text-xs font-medium text-content-faint">Detectada el</dt>
+            <dd class="mt-0.5 text-sm font-semibold text-content">{{ selected_lesion.detected_at|date:"j M Y" }}</dd>
+        </div>
+        <div class="rounded-xl bg-muted px-4 py-3">
+            <dt class="text-xs font-medium text-content-faint">Observaciones</dt>
+            <dd class="mt-0.5 text-sm font-semibold text-content">{{ lesion_observations|length }}</dd>
+        </div>
+        {% if selected_lesion.episode.reason %}
+        <div class="col-span-full rounded-xl bg-muted px-4 py-3">
+            <dt class="text-xs font-medium text-content-faint">Episodio{% if selected_lesion.episode.status == 'closed' %} (cerrado){% endif %}</dt>
+            <dd class="mt-0.5 break-words text-sm text-content">{{ selected_lesion.episode.reason }}</dd>
+        </div>
         {% endif %}
-        <span class="text-xs text-content-faint">Detectada el {{ selected_lesion.detected_at|date:"j \d\e F \d\e Y" }}</span>
-    </div>
-
-    {% if selected_lesion.episode.reason %}
-    <p class="mt-2 text-xs text-content-faint">
-        Episodio: {{ selected_lesion.episode.reason }}
-        {% if selected_lesion.episode.status == 'closed' %}<span class="font-medium">(cerrado)</span>{% endif %}
-    </p>
-    {% endif %}
+    </dl>
 
     {# --- Confirmaciones de lo que se acaba de registrar ------------------ #}
     {% if observation_created or lesion_resolved %}
@@ -130,7 +138,7 @@ es la página de evolución, que se abre desde aquí.
     {% comment %}Una observación necesita una visita del MISMO episodio, y un
     episodio cerrado no admite visitas nuevas. Se dice por qué en vez de dejar
     un botón que fallaría.{% endcomment %}
-    <p class="mt-3 rounded-xl bg-muted-strong px-4 py-3 text-xs text-content-subtle">
+    <p class="mt-3 rounded-xl bg-muted px-4 py-3 text-xs text-content-subtle">
         El episodio de esta lesión está cerrado y no tiene visitas registradas: no se
         pueden anotar observaciones nuevas sin reabrirlo.
     </p>
@@ -185,7 +193,7 @@ es la página de evolución, que se abre desde aquí.
             <h5 class="text-sm font-semibold text-content">Seguimiento</h5>
             {% if lesion_observations %}
             <span class="text-xs text-content-faint">
-                {{ lesion_observations|length }} observación{{ lesion_observations|length|pluralize:"es" }}, la más reciente primero
+                {{ lesion_observations|length }} observaci{{ lesion_observations|length|pluralize:"ón,ones" }}, la más reciente primero
             </span>
             {% endif %}
         </div>
@@ -193,52 +201,54 @@ es la página de evolución, que se abre desde aquí.
         {% if lesion_observations %}
         <ol class="mt-3 space-y-3">
             {% for observation in lesion_observations %}
-            <li class="rounded-2xl bg-surface p-4 ring-1 ring-line">
-                <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                    <p class="text-sm font-semibold text-content">{{ observation.observed_at|date:"j \d\e F \d\e Y" }}</p>
+            <li class="flex flex-wrap items-start gap-4 rounded-2xl bg-muted p-4">
+                <div class="w-28 flex-shrink-0">
+                    <p class="text-sm font-semibold text-content">{{ observation.observed_at|date:"j M Y" }}</p>
                     {% if observation.created_by %}
-                    <p class="text-xs text-content-faint">{{ observation.created_by }}</p>
+                    <p class="mt-0.5 break-words text-xs text-content-faint">{{ observation.created_by }}</p>
                     {% endif %}
                 </div>
 
-                {% comment %}Las medidas van juntas y en milímetros: comparar la de
-                hoy con la de hace tres semanas es el sentido entero del
-                modelo.{% endcomment %}
-                {% if observation.length_mm or observation.width_mm or observation.depth_mm %}
-                <dl class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-content-subtle">
-                    {% if observation.length_mm %}
-                    <div class="flex items-baseline gap-1">
-                        <dt class="text-content-faint">Largo</dt>
-                        <dd class="font-semibold text-content">{{ observation.length_mm }} mm</dd>
-                    </div>
+                <div class="min-w-[12rem] flex-1">
+                    {% comment %}Las medidas van juntas y en milímetros: comparar la de
+                    hoy con la de hace tres semanas es el sentido entero del
+                    modelo.{% endcomment %}
+                    {% if observation.length_mm or observation.width_mm or observation.depth_mm %}
+                    <dl class="flex flex-wrap gap-2">
+                        {% if observation.length_mm %}
+                        <div class="rounded-xl bg-surface px-3 py-1.5 ring-1 ring-line">
+                            <dt class="text-xs text-content-faint">Largo</dt>
+                            <dd class="text-sm font-semibold text-content">{{ observation.length_mm }} mm</dd>
+                        </div>
+                        {% endif %}
+                        {% if observation.width_mm %}
+                        <div class="rounded-xl bg-surface px-3 py-1.5 ring-1 ring-line">
+                            <dt class="text-xs text-content-faint">Ancho</dt>
+                            <dd class="text-sm font-semibold text-content">{{ observation.width_mm }} mm</dd>
+                        </div>
+                        {% endif %}
+                        {% if observation.depth_mm %}
+                        <div class="rounded-xl bg-surface px-3 py-1.5 ring-1 ring-line">
+                            <dt class="text-xs text-content-faint">Profundidad</dt>
+                            <dd class="text-sm font-semibold text-content">{{ observation.depth_mm }} mm</dd>
+                        </div>
+                        {% endif %}
+                    </dl>
+                    {% else %}
+                    <p class="text-xs text-content-faint">Sin medidas registradas.</p>
                     {% endif %}
-                    {% if observation.width_mm %}
-                    <div class="flex items-baseline gap-1">
-                        <dt class="text-content-faint">Ancho</dt>
-                        <dd class="font-semibold text-content">{{ observation.width_mm }} mm</dd>
-                    </div>
-                    {% endif %}
-                    {% if observation.depth_mm %}
-                    <div class="flex items-baseline gap-1">
-                        <dt class="text-content-faint">Profundidad</dt>
-                        <dd class="font-semibold text-content">{{ observation.depth_mm }} mm</dd>
-                    </div>
-                    {% endif %}
-                </dl>
-                {% else %}
-                <p class="mt-2 text-xs text-content-faint">Sin medidas registradas.</p>
-                {% endif %}
 
-                {% if observation.description %}
-                <p class="mt-2 whitespace-pre-line text-sm text-content-muted">{{ observation.description }}</p>
-                {% endif %}
+                    {% if observation.description %}
+                    <p class="mt-2 whitespace-pre-line break-words text-sm text-content-muted">{{ observation.description }}</p>
+                    {% endif %}
+                </div>
 
                 {% comment %}Miniaturas. El `src` es la vista protegida, no una URL
                 firmada: así el HTML no lleva credenciales del bucket, la firma se
                 genera en cada petición de imagen —y no caduca mientras la pestaña
                 sigue abierta— y cada visualización deja su `AccessLog`.{% endcomment %}
                 {% if observation.attachments.all %}
-                <ul class="mt-3 flex flex-wrap gap-2">
+                <ul class="flex flex-wrap gap-2">
                     {% for attachment in observation.attachments.all %}
                     <li>
                         <a
@@ -250,7 +260,7 @@ es la página de evolución, que se abre desde aquí.
                                 src="{% url 'clinical:lesion-attachment' attachment.public_id %}"
                                 alt="Fotografía de la lesión tomada el {{ observation.observed_at|date:'j/m/Y' }}"
                                 loading="lazy" decoding="async"
-                                class="h-16 w-16 rounded-xl bg-muted-strong object-cover ring-1 ring-line transition hover:opacity-90"
+                                class="h-20 w-20 rounded-xl bg-muted-strong object-cover ring-1 ring-line transition hover:opacity-90"
                             >
                         </a>
                     </li>
@@ -261,7 +271,7 @@ es la página de evolución, que se abre desde aquí.
             {% endfor %}
         </ol>
         {% else %}
-        <div class="mt-3 flex items-start gap-3 rounded-2xl bg-surface px-4 py-4 ring-1 ring-line">
+        <div class="mt-3 flex items-start gap-3 rounded-2xl bg-muted px-4 py-4">
             <span aria-hidden="true" class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-2xl bg-muted-strong text-content-subtle">
                 <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.5l4.5-4.5 3.75 3.75L16.5 7.5m0 0H12m4.5 0V12" />

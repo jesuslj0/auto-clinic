@@ -273,6 +273,10 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
                         line: 'rgb(var(--c-info-line) / <alpha-value>)',
                     },
                 },
+                // Ancho tope de la columna de contenido y de la barra superior (1536px).
+                maxWidth: {
+                    page: '96rem',
+                },
                 boxShadow: {
                     soft: 'var(--shadow-soft)',
                     sidebar: 'var(--shadow-sidebar)',
@@ -294,31 +298,6 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
 
 <!-- Componentes reutilizables (botones e iconos del sistema de diseño) -->
 <style type="text/tailwindcss">
-    /* Pestaña activa «de carpeta» (barra de la ficha, `patients/_patient_tabs.html`):
-       las dos curvas cóncavas con las que su base se abre hacia el panel. El radio (0.75rem)
-       es el de las esquinas superiores de la pestaña (`rounded-t-xl`). Cada curva es un
-       cuadrado de ese tamaño junto a la pestaña con un degradado radial centrado en su
-       esquina: transparente dentro del círculo, el trazo de la línea en su borde y el
-       color de la superficie fuera, que es lo que une la pestaña con el panel. Se
-       colocan 1 px por encima de la base para que el trazo coincida con el borde
-       superior del panel (que la barra solapa 1 px). Solo con variables del tema, así
-       que sirve igual en claro y en oscuro. */
-    .tab-flare-l, .tab-flare-r {
-        position: absolute;
-        bottom: 1px;
-        width: 0.75rem;
-        height: 0.75rem;
-        pointer-events: none;
-    }
-    .tab-flare-l {
-        left: -0.75rem;
-        background: radial-gradient(circle at 0 0, transparent calc(0.75rem - 1px), rgb(var(--c-line)) calc(0.75rem - 1px) 0.75rem, rgb(var(--c-surface)) 0.75rem);
-    }
-    .tab-flare-r {
-        right: -0.75rem;
-        background: radial-gradient(circle at 100% 0, transparent calc(0.75rem - 1px), rgb(var(--c-line)) calc(0.75rem - 1px) 0.75rem, rgb(var(--c-surface)) 0.75rem);
-    }
-
     /* Acciones de la barra de sección en móvil: más compactas, para no
        quitarle sitio al título. Una sola regla para todas las páginas en vez
        de clases `max-sm:` repetidas en cada plantilla. Los puntitos de estado
@@ -473,28 +452,44 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
        El colapso es cosa del escritorio: en móvil el sidebar es un panel que entra
        y sale, y ahí no hay espacio que ganar estrechándolo. */
     @media (min-width: 1024px) {
+        /* La geometría es la misma abierto y colapsado: los iconos no cambian de
+           sitio y las etiquetas no se reparten de nuevo mientras cambia el ancho.
+           Solo se recortan contra el borde y se desvanecen. */
+        .sidebar-desktop .sidebar-link { @apply overflow-hidden px-[13px]; }
+        .sidebar-desktop .sidebar-action { @apply overflow-hidden px-4; }
+        .sidebar-desktop .sidebar-label {
+            @apply min-w-0 overflow-hidden text-ellipsis whitespace-nowrap;
+            transition: opacity 0.2s ease;
+        }
+        .sidebar-desktop .sidebar-chevron { transition: opacity 0.2s ease, transform 0.2s ease; }
+        .sidebar-desktop .sidebar-subnav { transition: margin 0.3s cubic-bezier(0.32, 0.72, 0, 1), padding 0.3s cubic-bezier(0.32, 0.72, 0, 1), border-color 0.2s ease; }
+
+        /* El nombre puede ocupar tres líneas: colapsado se recoge al alto del
+           logo para que este y el botón queden en su sitio. */
+        .sidebar-desktop .sidebar-name { @apply max-h-40; transition: opacity 0.2s ease, max-height 0.3s cubic-bezier(0.32, 0.72, 0, 1); }
+        .sidebar-collapsed .sidebar-name { @apply max-h-11; }
+
+        /* El botón de colapsar va posicionado para poder deslizarse: a la derecha
+           del nombre con el panel abierto y bajo el logo colapsado. */
+        .sidebar-desktop .sidebar-head { transition: padding 0.3s cubic-bezier(0.32, 0.72, 0, 1); }
+        .sidebar-desktop .sidebar-toggle {
+            @apply absolute right-[18px] top-6;
+            transition: top 0.3s cubic-bezier(0.32, 0.72, 0, 1), right 0.3s cubic-bezier(0.32, 0.72, 0, 1), background-color 0.15s, color 0.15s;
+        }
+
         .sidebar-collapsed .sidebar-desktop { @apply w-20; }
         /* Un elemento fijo no ocupa sitio: el hueco es el padding del contenido. */
         .sidebar-collapsed .sidebar-shell { @apply pl-20; }
 
-        /* Fuera de la vista, pero no del documento: un enlace que solo es un
-           icono se quedaría sin nombre accesible. */
-        .sidebar-collapsed .sidebar-label { @apply sr-only; }
+        /* Invisibles pero en el documento: un enlace que solo es un icono se
+           quedaría sin nombre accesible. */
+        .sidebar-collapsed .sidebar-label,
+        .sidebar-collapsed .sidebar-chevron { @apply opacity-0; }
+        /* El aviso de instalación ocupa varias líneas: en 80 px no cabe. */
+        .sidebar-collapsed .sidebar-help { @apply hidden; }
 
-        /* Sin texto, el icono se centra y el hueco del `gap` desaparece. */
-        .sidebar-collapsed .sidebar-link,
-        .sidebar-collapsed .sidebar-action { @apply justify-center gap-0 px-0; }
-
-        /* El logo se centra y los bordes internos se estrechan con el panel.
-           `gap-0` importa: con el nombre en `sr-only`, el hueco del `gap` seguiría
-           empujando el logo fuera del centro. */
-        .sidebar-collapsed .sidebar-brand { @apply justify-center gap-0 px-0; }
-        .sidebar-collapsed .sidebar-pad { @apply px-2; }
-
-        /* Con el panel abierto el botón de colapsar va a la derecha del nombre;
-           colapsado no hay «derecha» que valga en 80 px, así que la fila se
-           vuelve columna y el botón baja bajo el logo. */
-        .sidebar-collapsed .sidebar-head { @apply flex-col items-center gap-2; }
+        .sidebar-collapsed .sidebar-head { @apply pb-[68px]; }
+        .sidebar-collapsed .sidebar-toggle { @apply right-[21px] top-[76px]; }
 
         /* El icono es el panel visto de frente, así que no se gira: se cambia
            por el otro, con la flecha en el sentido contrario. El de partida
@@ -502,14 +497,11 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
         .sidebar-collapsed .sidebar-icon-collapse { @apply hidden; }
         .sidebar-collapsed .sidebar-icon-expand { @apply block; }
 
-        /* En 80 px no hay sitio para la flecha del grupo, y sin etiqueta no
-           habría a qué apuntar: el grupo sigue abriéndose al pulsar el icono.
-           El submenú pierde la sangría y la guía, que a solo iconos sobran. */
         /* El contador de chats sin leer no cabe a la derecha: sube al icono. */
-        .sidebar-collapsed .sidebar-badge { @apply absolute right-3 top-1.5 ml-0 h-4 min-w-4 px-1 text-[10px]; }
+        .sidebar-collapsed .sidebar-badge { @apply absolute right-1 top-1 ml-0 h-4 min-w-4 px-1 text-[10px]; }
 
-        .sidebar-collapsed .sidebar-chevron { @apply hidden; }
-        .sidebar-collapsed .sidebar-subnav { @apply ml-0 border-l-0 pl-0; }
+        /* El submenú pierde la sangría y la guía, que a solo iconos sobran. */
+        .sidebar-collapsed .sidebar-subnav { @apply ml-0 border-transparent pl-0; }
     }
 
     /* Formularios en oscuro. El plugin @tailwindcss/forms fuerza fondo blanco y

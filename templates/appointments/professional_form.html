@@ -11,7 +11,7 @@ que la rejilla va dentro del form y las dos tarjetas son solo presentación. En
 el alta no hay formsets, así que se queda en una columna estrecha.
 {% endcomment %}
 {# Al editar, «Guardar cambios» solo se activa si hay algo que guardar (`dirtyForm`, en base.html). #}
-<form method="post" novalidate class="mx-auto {% if object %}max-w-7xl{% else %}max-w-2xl{% endif %} space-y-6"
+<form method="post" novalidate class="mx-auto {% if object %}max-w-page{% else %}max-w-2xl{% endif %} space-y-6"
       {% if object %}x-data="dirtyForm({{ form.is_bound|yesno:'true,false' }})" @input="check()" @change="check()" @click="check()"{% endif %}>
     {% csrf_token %}
 
@@ -142,7 +142,7 @@ formularios no se anidan): el reseteo es su propio POST. Solo aparece al editar,
 y a uno mismo no se le ofrece (para eso está «Mi cuenta → Seguridad»).
 {% endcomment %}
 {% if object and can_reset_two_factor %}
-<section class="mx-auto mt-6 max-w-7xl rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+<section class="mx-auto mt-6 max-w-page rounded-3xl bg-surface shadow-soft ring-1 ring-line">
     <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-6 sm:px-8">
         <div class="min-w-0">
             <h2 class="text-lg font-semibold text-content">Verificación en dos pasos</h2>

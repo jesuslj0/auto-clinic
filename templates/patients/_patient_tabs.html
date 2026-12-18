@@ -13,30 +13,18 @@ propósito. Al ser enlaces, todos son alcanzables con el tabulador; forzar
 en JavaScript y, sin ella, dejaría cinco pestañas fuera del alcance del teclado.
 {% endcomment %}
 {% comment %}
-Estilo «separador de carpetas»: la barra no tiene fondo ni borde, solo la pestaña
-activa está resaltada y **unida hacia abajo** con el panel de contenido.
+Pestañas subrayadas: una línea bajo toda la barra y la activa marcada en el color
+de marca.
 
-La unión se consigue con tres piezas que van juntas:
-  · la barra queda por encima del panel (`relative z-10`) y lo solapa 1 px
-    (`-mb-px`), de modo que la pestaña activa tapa el trazo superior del panel justo
-    debajo de ella;
-  · la pestaña activa tiene borde arriba y a los lados pero NO abajo, y el mismo
-    fondo (`bg-surface`) que el panel;
-  · la base de la activa se abre en dos curvas cóncavas (`.tab-flare-l/-r`, en
-    `_head_theme.html`) con el radio de las esquinas del panel;
-  · si la activa es la primera, el panel pierde su esquina superior izquierda
-    redondeada (`_tab_region.html`) y no lleva curva a la izquierda, para que no
-    quede un hueco.
 La barra se desliza en horizontal cuando no caben las pestañas (con el dedo en
 móvil), pero sin barra de desplazamiento visible; mientras quede alguna fuera por la
-derecha se muestra una flecha que desliza la barra (Alpine, `more`). Al cargar, la pestaña activa se
-centra si queda fuera de la vista. El relleno derecho (`pr-6`) deja sitio a la
-curva de la última pestaña, que si no quedaría recortada.
+derecha se muestra una flecha que desliza la barra (Alpine, `more`). Al cargar, la
+pestaña activa se centra si queda fuera de la vista.
 Las inactivas llevan un borde transparente para ocupar lo mismo y no mover nada al
 cambiar de pestaña.
 {% endcomment %}
 <div
-    class="relative z-10 -mx-1 -mb-px"
+    class="relative border-b border-line"
     x-data="{
         more: false,
         check() {
@@ -59,13 +47,13 @@ cambiar de pestaña.
 <div
     x-ref="scroller"
     @scroll.passive="check()"
-    class="overflow-x-auto overscroll-x-contain px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    class="overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     style="touch-action: pan-x pan-y;"
 >
     <div
         role="tablist"
         aria-label="Secciones de la ficha del paciente"
-        class="flex w-max min-w-full items-end gap-1 pr-6"
+        class="flex w-max min-w-full items-end gap-1"
     >
         {% for tab in patient_tabs %}
             {% if tab.key == active_tab %}
@@ -75,12 +63,10 @@ cambiar de pestaña.
                     aria-selected="true"
                     aria-controls="patient-tab-panel"
                     href="{% url tab.url_name patient.id %}"
-                    class="relative inline-flex items-center gap-1.5 whitespace-nowrap rounded-t-xl border border-b-0 border-line bg-surface px-5 py-2.5 text-sm font-semibold text-brand-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                    class="inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 border-brand-500 px-5 py-3 text-sm font-semibold text-brand-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
                 >
                     <svg class="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="{{ tab.icon }}" /></svg>
                     {{ tab.label }}
-                    {% if not forloop.first %}<span class="tab-flare-l" aria-hidden="true"></span>{% endif %}
-                    <span class="tab-flare-r" aria-hidden="true"></span>
                 </a>
             {% else %}
                 <a
@@ -94,7 +80,7 @@ cambiar de pestaña.
                     hx-swap="innerHTML"
                     hx-push-url="true"
                     hx-indicator="#patient-tab-spinner"
-                    class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-t-xl border border-transparent px-5 py-2.5 text-sm font-medium text-content-subtle transition hover:text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                    class="inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-5 py-3 text-sm font-medium text-content-subtle transition hover:border-line-strong hover:text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
                 >
                     <svg class="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="{{ tab.icon }}" /></svg>
                     {{ tab.label }}

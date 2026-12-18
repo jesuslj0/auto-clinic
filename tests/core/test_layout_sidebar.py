@@ -39,13 +39,13 @@ class TestSidebarFijo:
 
     def test_el_menu_tiene_su_propio_scroll(self, panel):
         """Lo único que puede desbordar es la lista de secciones."""
-        assert 'sidebar-pad flex-1 space-y-1 overflow-y-auto' in panel
+        assert 'no-scrollbar flex-1 space-y-1 overflow-y-auto' in panel
 
 
 @pytest.mark.django_db
 class TestColapso:
     def test_estan_los_ganchos_que_gobierna_el_css(self, panel):
-        for gancho in ('sidebar-desktop', 'sidebar-shell', 'sidebar-pad', 'sidebar-brand'):
+        for gancho in ('sidebar-desktop', 'sidebar-shell', 'sidebar-head', 'sidebar-toggle'):
             assert gancho in panel, gancho
 
     def test_hay_un_tirador_para_colapsar(self, panel):
@@ -69,12 +69,14 @@ class TestColapso:
         assert all('class="sidebar-label' in enlace for enlace in enlaces)
 
     def test_las_etiquetas_no_se_borran_del_documento(self, panel):
-        """Se ocultan con `sr-only`: un icono sin nombre accesible no es un enlace.
+        """Se desvanecen con `opacity`: un icono sin nombre accesible no es un enlace.
 
         La regla vive en el `<style>` del head, y es la que hace que el texto siga
         estando ahí para un lector de pantalla.
         """
-        assert '.sidebar-collapsed .sidebar-label { @apply sr-only; }' in panel
+        import re
+
+        assert re.search(r'\.sidebar-collapsed \.sidebar-label,\s+\.sidebar-collapsed \.sidebar-chevron \{ @apply opacity-0; \}', panel)
 
     def test_el_estado_se_recuerda_entre_paginas(self, panel):
         """El panel navega con recargas: sin persistir, el colapso no duraría nada."""
@@ -97,7 +99,7 @@ class TestCabeceraDelPanel:
         """Colapsado queda solo el logo, y el nombre sigue ahí para quien lo lea."""
         import re
 
-        brand = re.search(r'<a href="/" class="sidebar-brand.*?</a>', panel, re.S)
+        brand = re.search(r'<a href="/" class="flex min-w-0.*?</a>', panel, re.S)
 
         assert brand is not None
         assert 'class="sidebar-label' in brand.group(0)

@@ -18,7 +18,7 @@ alguien pulsa «Confirmar». Mientras se está leyendo, la página se recarga so
 {% endblock %}
 
 {% block content %}
-<div class="mx-auto max-w-7xl" x-data="{ modal: null }" @keydown.escape.window="modal = null"
+<div class="mx-auto max-w-page" x-data="{ modal: null }" @keydown.escape.window="modal = null"
      {% if doc.is_pending %}x-init="setTimeout(() => location.reload(), 4000)"{% endif %}>
   <div class="grid gap-6 lg:grid-cols-2 lg:items-start">
 

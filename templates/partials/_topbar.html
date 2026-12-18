@@ -1,7 +1,7 @@
 {% with professional=request.user.professional_profile %}
 {% comment %}Móvil y tablet: barra a todo el ancho, con su borde inferior. Escritorio
 (`lg`): barra flotante redondeada con los mismos colores (`bg-surface` + `ring-line`),
-alineada con la columna del contenido (`max-w-7xl` + `lg:px-8`) y con un hueco arriba
+alineada con la columna del contenido (`max-w-page` + `lg:px-8`) y con un hueco arriba
 (`lg:pt-3`). Ese hueco y los laterales son transparentes: al hacer scroll el contenido
 pasa por detrás y solo se ve la tarjeta (con fondo, aunque fuera del color del lienzo,
 asomaban sus esquinas). Tampoco capturan clics (`pointer-events-none`, y la tarjeta
@@ -21,7 +21,7 @@ buscador y acciones, sin saludo (no cabe).{% endcomment %}
 <div class="relative border-b border-line bg-surface lg:pointer-events-none lg:border-0 lg:bg-transparent lg:pt-3">
     <div aria-hidden="true"
          class="pointer-events-none absolute inset-x-0 -bottom-4 top-0 hidden bg-gradient-to-b from-canvas via-canvas/70 to-transparent backdrop-blur-md [-webkit-mask-image:linear-gradient(to_bottom,black_45%,transparent)] [mask-image:linear-gradient(to_bottom,black_45%,transparent)] lg:block"></div>
-    <div class="relative mx-auto max-w-7xl lg:px-8">
+    <div class="relative mx-auto max-w-page lg:px-8">
     <div class="flex items-center gap-2 px-4 py-1.5 sm:gap-4 sm:px-6 sm:py-2.5 lg:pointer-events-auto lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)_minmax(0,1fr)] lg:gap-6 lg:rounded-2xl lg:bg-surface lg:px-4 lg:shadow-soft lg:ring-1 lg:ring-line">
         {% comment %}Botón del menú, solo en móvil: el sidebar se oculta por debajo de
         `lg`. Lleva el badge de chats sin leer, que mantiene al día `chat_live.js`

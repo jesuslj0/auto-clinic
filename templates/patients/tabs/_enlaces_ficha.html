@@ -7,8 +7,8 @@ enlace se puede volver a ver; se anulan o caducan. Lo que el paciente contestó 
 en «Anamnesis» y «Consentimientos», con el canal «Paciente (web)».
 {% endcomment %}
 <section class="overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
-    <div class="flex flex-col gap-2 border-b border-line px-6 py-5 sm:flex-row sm:items-start sm:justify-between">
-        <div>
+    <div class="flex flex-wrap items-start justify-between gap-3 border-b border-line px-6 py-5">
+        <div class="min-w-[14rem] flex-1">
             <h3 class="text-lg font-semibold text-content">Ficha por enlace</h3>
             <p class="mt-1 text-sm text-content-subtle">Manda al paciente un enlace personal para que rellene su anamnesis y firme desde el móvil. Solo funciona una vez y caduca solo.</p>
         </div>
@@ -28,7 +28,7 @@ en «Anamnesis» y «Consentimientos», con el canal «Paciente (web)».
     {% if form_links %}
     <ul class="divide-y divide-line">
         {% for link in form_links %}
-        <li class="flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <li class="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
             <div class="min-w-0">
                 <p class="break-words text-sm font-semibold text-content">
                     {% if link.questionnaire_template %}{{ link.questionnaire_template.name }}{% endif %}{% if link.questionnaire_template and link.consent_template %} + {% endif %}{% if link.consent_template %}{{ link.consent_template.name }}{% endif %}

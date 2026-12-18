@@ -1,0 +1,174 @@
+{% load patient_extras %}
+{% comment %}
+Tarjeta del paciente: identidad, acciones y datos de contacto. Solo se pinta en
+la pestaña «Perfil»; las demás usan el ancho entero.
+{% endcomment %}
+<aside class="rounded-3xl bg-surface p-6 shadow-soft ring-1 ring-line xl:sticky xl:top-[calc(var(--app-header-h,6rem)_+_0.75rem)]">
+    <div class="flex items-center gap-4">
+        {% include 'patients/_avatar.html' with patient=patient classes="h-16 w-16 text-lg" %}
+        <div class="min-w-0">
+            <h3 class="break-words text-lg font-semibold leading-tight text-content">{{ patient }}</h3>
+            <p class="mt-1 text-xs text-content-subtle">Alta el {{ patient.created_at|date:"j \d\e F \d\e Y" }}</p>
+        </div>
+    </div>
+
+    <div class="mt-5 space-y-2">
+    {% comment %}
+    Tres estados (ver `agent.services.patient_chat_access`): se puede responder
+    («Enviar mensaje»), solo se puede leer y enviar una plantilla aprobada porque la ventana de 24 h
+    está cerrada («Ver chat»), o no hay nada que hacer (sin teléfono o nunca ha escrito).
+    El botón nunca crea conversaciones.
+    {% endcomment %}
+    {% if chat_state == 'open' %}
+    <a href="{% url 'agent:chat-thread' chat_session.id %}" class="btn-primary w-full">
+        <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zM2.25 12.76c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.076-4.076a1.526 1.526 0 011.037-.443 48.282 48.282 0 005.68-.494c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z" />
+        </svg>
+        Enviar mensaje
+    </a>
+    {% elif chat_state == 'closed' %}
+    <div class="flex items-center gap-1">
+    <a href="{% url 'agent:chat-thread' chat_session.id %}" class="btn-secondary min-w-0 flex-1">
+        <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zM2.25 12.76c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.076-4.076a1.526 1.526 0 011.037-.443 48.282 48.282 0 005.68-.494c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z" />
+        </svg>
+        Ver chat y enviar plantilla
+    </a>
+    {% include 'patients/_info_tip.html' with tip_id='chat-info' text='Ventana de 24 h cerrada: solo puedes enviarle una plantilla aprobada. El texto libre, las imágenes y los audios esperan a que vuelva a escribir.' %}
+    </div>
+    {% elif chat_state == 'never_wrote' and not start_blocker %}
+    <div class="flex items-center gap-1">
+    <form method="post" action="{% url 'patients:start-conversation' patient.pk %}" class="min-w-0 flex-1">{% csrf_token %}
+        <button type="submit" class="btn-primary w-full">Iniciar conversación</button>
+    </form>
+    {% include 'patients/_info_tip.html' with tip_id='chat-info' text='Aún no ha escrito: se le enviará la plantilla de inicio de conversación de la clínica (mensaje de pago de WhatsApp).' %}
+    </div>
+    {% else %}
+    <div class="flex items-center gap-1">
+    <button type="button" disabled class="btn-primary min-w-0 flex-1">
+        <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zM2.25 12.76c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.076-4.076a1.526 1.526 0 011.037-.443 48.282 48.282 0 005.68-.494c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z" />
+        </svg>
+        Enviar mensaje
+    </button>
+    {% if chat_state == 'no_phone' %}
+        {% include 'patients/_info_tip.html' with tip_id='chat-info' text='Este paciente no tiene teléfono.' %}
+    {% else %}
+        {% with text='Aún no ha escrito, así que no hay conversación. WhatsApp no permite iniciarla con texto libre. '|add:start_blocker %}
+        {% include 'patients/_info_tip.html' with tip_id='chat-info' %}
+        {% endwith %}
+    {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="flex gap-2">
+    <a href="{% url 'patients:edit' patient.pk %}" class="btn-secondary min-w-0 flex-1 whitespace-nowrap">
+        <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125" />
+        </svg>
+        Editar datos
+    </a>
+
+    </div>
+    </div>
+
+    <dl class="mt-6 space-y-5 border-t border-line pt-6 text-sm">
+        <div class="flex items-start gap-3">
+            <svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-content-faint" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" />
+            </svg>
+            <div class="min-w-0">
+                <dt class="font-medium text-content-muted text-content">Correo electrónico</dt>
+                <dd class="mt-0.5 break-words">{{ patient.email|default:'No proporcionado' }}</dd>
+            </div>
+        </div>
+        <div class="flex items-start gap-3">
+            <svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-content-faint" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
+            </svg>
+            <div class="min-w-0">
+                <dt class="font-medium text-content-muted">Teléfono</dt>
+                {# El prefijo de país en un tono más suave: el número es lo que se lee y lo que se marca. #}
+                {% with tel=patient.phone|phone_parts %}
+                <dd class="mt-0.5 break-words">
+                    {% if tel.prefix %}<span class="text-content-subtle">{{ tel.prefix }}</span> {% endif %}<span class="font-medium tracking-wide text-content">{{ tel.number|default:'No proporcionado' }}</span>
+                </dd>
+                {% endwith %}
+            </div>
+        </div>
+        <div class="flex items-start gap-3">
+            <svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-content-faint" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8.25v-1.5m0 1.5c-1.355 0-2.697.056-4.024.166C6.845 8.51 6 9.473 6 10.608v2.513m6-4.871c1.355 0 2.697.056 4.024.166C17.155 8.51 18 9.473 18 10.608v2.513M15 8.25v-1.5m-6 1.5v-1.5m12 9.75l-1.5.75a3.354 3.354 0 01-3 0 3.354 3.354 0 00-3 0 3.354 3.354 0 01-3 0 3.354 3.354 0 00-3 0 3.354 3.354 0 01-3 0L3 16.5m15-3.379a48.474 48.474 0 00-6-.371c-2.032 0-4.034.126-6 .371m12 0c.39.049.777.102 1.163.16 1.07.16 1.837 1.094 1.837 2.175v5.169c0 .621-.504 1.125-1.125 1.125H4.125A1.125 1.125 0 013 20.625v-5.17c0-1.08.768-2.014 1.837-2.174A47.78 47.78 0 016 13.12" />
+            </svg>
+            <div class="min-w-0">
+                <dt class="font-medium text-content-muted">Fecha de nacimiento</dt>
+                <dd class="mt-0.5 text-content">{{ patient.date_of_birth|date:"j \d\e F \d\e Y"|default:'No disponible' }}</dd>
+            </div>
+        </div>
+        <div class="flex items-start gap-3">
+            <svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-content-faint" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 7.5h1.5m-1.5 3h1.5m-7.5 3h7.5m-7.5 3h7.5m3-9h3.375c.621 0 1.125.504 1.125 1.125V18a2.25 2.25 0 01-2.25 2.25M16.5 7.5V18a2.25 2.25 0 002.25 2.25M16.5 7.5V4.875c0-.621-.504-1.125-1.125-1.125H4.125C3.504 3.75 3 4.254 3 4.875V18a2.25 2.25 0 002.25 2.25h13.5M6 7.5h3v3H6v-3z" />
+            </svg>
+            <div class="min-w-0">
+                <dt class="font-medium text-content-muted">Notas</dt>
+                <dd class="mt-0.5 whitespace-pre-line break-words text-content">{{ patient.notes|default:'Aún no se han agregado notas.' }}</dd>
+            </div>
+        </div>
+    </dl>
+
+    {% comment %}Acciones sobre la ficha entera, debajo de los datos y lejos del botón principal.{% endcomment %}
+    {% if can_export or can_archive and not patient.is_archived %}
+    <div class="mt-6 flex gap-2 border-t border-line pt-6">
+    {% if can_archive and not patient.is_archived %}
+    <div x-data="{ open: false }" class="min-w-0 flex-1">
+        <button type="button" @click="open = true" class="btn-secondary w-full whitespace-nowrap !px-3">
+            <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5m6 4.125l2.25 2.25m0 0l2.25-2.25M12 13.875v-6.75M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
+            </svg>
+            Archivar
+        </button>
+
+        <template x-teleport="body">
+            <div x-cloak x-show="open" @keydown.escape.window="open = false" class="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="archive-patient-title">
+                <div x-show="open" x-transition.opacity @click="open = false" class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"></div>
+                <form method="post" action="{% url 'patients:archive' patient.pk %}" x-show="open" x-transition
+                      class="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6">
+                    {% csrf_token %}
+                    <h3 id="archive-patient-title" class="text-base font-semibold text-content">¿Archivar la ficha de {{ patient }}?</h3>
+                    <p class="mt-2 text-sm text-content-subtle">
+                        Dejará de aparecer en el directorio, el buscador y al crear citas. No se borra nada: la historia clínica,
+                        las citas pasadas y las facturas se conservan, y podrás restaurarla cuando quieras.
+                    </p>
+                    {% if upcoming_appointments %}
+                    <div class="mt-4 rounded-xl bg-warning-soft px-4 py-3 ring-1 ring-warning-line">
+                        <p class="text-sm font-semibold text-warning">
+                            Tiene {{ upcoming_appointments|length }} cita{{ upcoming_appointments|length|pluralize }} futura{{ upcoming_appointments|length|pluralize }}
+                            que se cancelará{{ upcoming_appointments|length|pluralize:"n" }} al confirmar:
+                        </p>
+                        <ul class="mt-2 space-y-1 text-sm text-content-muted">
+                            {% for appt in upcoming_appointments %}
+                            <li>{{ appt.scheduled_at|date:"j M Y · H:i" }}{% if appt.service %} · {{ appt.service.name }}{% endif %}</li>
+                            {% endfor %}
+                        </ul>
+                        <p class="mt-2 text-xs text-content-subtle">El paciente no recibe ningún aviso automático.</p>
+                    </div>
+                    {% endif %}
+                    <div class="mt-5 flex justify-end gap-2">
+                        <button type="button" @click="open = false" class="btn-secondary">Cancelar</button>
+                        <button type="submit" class="btn-danger">
+                            {% if upcoming_appointments %}Archivar y cancelar citas{% else %}Sí, archivar{% endif %}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </template>
+    </div>
+    {% endif %}
+    {% if can_export %}
+    <div class="min-w-0 flex-1">
+    {% include 'exports/_patient_export_button.html' %}
+    </div>
+    {% endif %}
+    </div>
+    {% endif %}
+</aside>

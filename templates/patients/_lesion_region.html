@@ -45,7 +45,7 @@ principio del documento.{% endcomment %}
 
 {# --- El mapa --------------------------------------------------------- #}
 <div
-    class="mx-auto w-full max-w-xs rounded-2xl bg-muted p-4 ring-1 ring-line lg:mx-0"
+    class="mx-auto w-full max-w-[30rem] rounded-2xl bg-muted p-4 ring-1 ring-line lg:mx-0"
     :class="captura ? 'outline outline-2 outline-offset-2 outline-brand-500' : ''"
 >
     {% include 'patients/_lesion_map.html' %}
@@ -99,6 +99,37 @@ principio del documento.{% endcomment %}
         </div>
         {% endfor %}
     </div>
+
+    {% comment %}Todas las lesiones del paciente, sea cual sea la vista puesta. Al
+    pulsar una, el mapa cambia a su vista y su pie y se abre el detalle.{% endcomment %}
+    {% for title, group in lesion_groups %}
+    {% if group %}
+    <div class="mt-6" data-lista-lesiones="{{ title|lower }}">
+        <h4 class="text-xs font-semibold uppercase tracking-wide text-content-faint">{{ title }} ({{ group|length }})</h4>
+        <ul class="mt-2 grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-2">
+            {% for lesion in group %}
+            <li>
+                <a
+                    href="{% url 'patients:lesion-detail' patient.id lesion.pk %}"
+                    hx-get="{% url 'patients:lesion-detail' patient.id lesion.pk %}"
+                    hx-target="#lesiones-region"
+                    hx-swap="innerHTML"
+                    @click="captura = false; vista = '{{ lesion.view }}'; pie = '{{ lesion.laterality }}'"
+                    class="flex h-full items-start gap-3 rounded-2xl px-4 py-3 ring-1 ring-line transition hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                >
+                    <span aria-hidden="true" class="mt-1 h-3 w-3 flex-shrink-0 rounded-full ring-2 {% if lesion.status == 'active' %}bg-danger-soft ring-danger{% else %}bg-success-soft ring-success{% endif %}"></span>
+                    <span class="min-w-0">
+                        <span class="block text-sm font-semibold text-content">{{ lesion.get_lesion_type_display }} · {{ lesion.get_anatomical_zone_display }}</span>
+                        <span class="block text-xs text-content-subtle">{{ lesion.get_laterality_display }}, {{ lesion.get_view_display|lower }}</span>
+                        <span class="block text-xs text-content-faint">{% if lesion.status == 'active' %}Desde el {{ lesion.detected_at|date:"j M Y" }}{% else %}Resuelta el {{ lesion.resolved_at|date:"j M Y" }}{% endif %}</span>
+                    </span>
+                </a>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+    {% endfor %}
 
     {# Leyenda: el color por sí solo no es un dato accesible. #}
     <dl class="mt-6 space-y-3 border-t border-line pt-4">

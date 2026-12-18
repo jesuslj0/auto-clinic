@@ -11,19 +11,72 @@ El total (`procedures_total`) llega ya sumado desde la vista.
 
 Responsive: tarjetas en móvil, tabla en escritorio con su propio `overflow-x-auto`.
 {% endcomment %}
-<section class="overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+{% comment %}En pantallas anchas, el resumen va a la derecha del historial; en el
+resto, encima.{% endcomment %}
+<div class="grid grid-cols-1 items-start gap-6 {% if procedures %}2xl:grid-cols-[minmax(0,1fr)_24rem]{% endif %}">
+{% if procedures %}
+<aside class="space-y-4 2xl:order-2" aria-label="Resumen de procedimientos">
+    <div class="grid grid-cols-2 gap-4 lg:grid-cols-4 2xl:grid-cols-2">
+        <div class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line">
+            <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Procedimientos</p>
+            <p class="mt-2 text-xl font-semibold text-content">{{ procedures|length }}</p>
+        </div>
+        <div class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line">
+            <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Importe total</p>
+            <p class="mt-2 text-xl font-semibold text-content">{{ procedures_total|euros }}</p>
+        </div>
+        <div class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line">
+            <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Sin facturar</p>
+            <p class="mt-2 text-xl font-semibold {% if unbilled_count %}text-warning{% else %}text-content{% endif %}">{{ unbilled_total|euros }}</p>
+            <p class="mt-1 text-sm text-content-subtle">{% if unbilled_count %}{{ unbilled_count }} procedimiento{{ unbilled_count|pluralize }}{% else %}Todo facturado{% endif %}</p>
+        </div>
+        <a href="{% url 'clinical:procedure-detail' last_procedure.pk %}" class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line transition hover:bg-muted">
+            <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Último</p>
+            <p class="mt-2 text-xl font-semibold text-content">{{ last_procedure.performed_at|date:"j M Y" }}</p>
+            <p class="mt-1 truncate text-sm text-content-subtle">{{ last_procedure.frozen_service_name }}</p>
+        </a>
+    </div>
+
+    <div class="grid grid-cols-1 items-start gap-4 {% if treated_zones %}lg:grid-cols-2 2xl:grid-cols-1{% endif %}">
+        <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line">
+            <h3 class="text-base font-semibold text-content">Más realizados</h3>
+            <ul class="mt-4 space-y-3">
+                {% for service in top_services %}
+                <li>
+                    <div class="flex items-baseline justify-between gap-3 text-sm">
+                        <span class="min-w-0 truncate font-medium text-content">{{ service.name }}</span>
+                        <span class="flex-shrink-0 text-content-subtle">{{ service.count }} {% if service.count == 1 %}vez{% else %}veces{% endif %} · {{ service.total|euros }}</span>
+                    </div>
+                    <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-muted-strong" aria-hidden="true">
+                        <div class="h-full rounded-full bg-brand-500" style="width: {{ service.percent }}%"></div>
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% if treated_zones %}
+        <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line">
+            <h3 class="text-base font-semibold text-content">Zonas tratadas</h3>
+            <ul class="mt-4 flex flex-wrap gap-2">
+                {% for zone, count in treated_zones %}
+                <li class="inline-flex items-center gap-2 rounded-full bg-muted py-1.5 pl-4 pr-1.5 text-sm text-content ring-1 ring-line">
+                    {{ zone }}
+                    <span class="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-brand-soft-strong px-1.5 text-xs font-semibold text-brand-fg">{{ count }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+    </div>
+</aside>
+{% endif %}
+<section class="min-w-0 overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line">
     <div class="flex flex-col gap-3 border-b border-line px-6 py-5 sm:flex-row sm:items-start sm:justify-between">
         <div>
-            <h3 class="text-lg font-semibold text-content">Procedimientos</h3>
+            <h3 class="text-lg font-semibold text-content">Historial</h3>
             <p class="mt-1 text-sm text-content-subtle">Tratamientos realizados en cada visita, con el nombre y el importe congelados en ese momento.</p>
         </div>
         <div class="flex flex-shrink-0 flex-wrap items-center gap-3">
-            {% if procedures %}
-            <div class="rounded-2xl bg-muted px-4 py-2.5 text-right ring-1 ring-line">
-                <p class="text-xs font-medium uppercase tracking-wide text-content-faint">Total</p>
-                <p class="text-base font-semibold text-content">{{ procedures_total|euros }}</p>
-            </div>
-            {% endif %}
             {% comment %}El alta desde aquí es para lo que no sale de la agenda:
             una urgencia o algo que se apunta después. Lo que venga de una cita
             se registra desde ella, y así queda enganchado a su visita.
@@ -155,3 +208,4 @@ Responsive: tarjetas en móvil, tabla en escritorio con su propio `overflow-x-au
     </div>
     {% endif %}
 </section>
+</div>
