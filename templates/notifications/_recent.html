@@ -13,16 +13,16 @@
 <ul class="max-h-80 divide-y divide-line overflow-y-auto">
     {% for n in recent %}
     <li>
-        <a href="{% url 'notifications:open' n.pk %}" class="flex items-center gap-3 px-4 py-2.5 transition hover:bg-muted">
+        <a href="{% url 'notifications:open' n.pk %}" class="flex items-center gap-3 px-4 py-2.5 transition {% if n.is_urgent %}bg-danger-soft hover:bg-danger-soft/70{% else %}hover:bg-muted{% endif %}">
             {% notification_badge n.kind n.is_read %}
-            <span class="min-w-0 flex-1 truncate text-sm {% if n.is_read %}text-content-muted{% else %}font-semibold text-content{% endif %}">
+            <span class="min-w-0 flex-1 truncate text-sm font-semibold {% if n.is_urgent %}text-danger{% else %}text-content{% endif %}">
                 {% if n.detail %}{{ n.detail }}{% else %}{{ n.title }}{% endif %}{% if n.count > 1 %} ({{ n.count }}){% endif %}
                 <span class="font-normal text-content-faint">· {{ n.created_at|short_timesince }}</span>
             </span>
         </a>
     </li>
     {% empty %}
-    <li class="px-4 py-8 text-center text-sm text-content-subtle">No tienes notificaciones.</li>
+    <li class="px-4 py-8 text-center text-sm text-content-subtle">No tienes notificaciones sin leer.</li>
     {% endfor %}
 </ul>
 <a href="{% url 'notifications:list' %}" class="block border-t border-line px-4 py-2.5 text-center text-sm font-medium text-brand-fg hover:bg-muted">Ver todas</a>

@@ -61,7 +61,7 @@
             setBadge(data.unread);
             document.dispatchEvent(new CustomEvent('notifications:updated', { detail: data }));
             if (announce && data.latest && data.latest.id !== lastToastId && window.acToast) {
-                window.acToast(data.latest.detail || data.latest.title, 'info', {
+                window.acToast(data.latest.detail || data.latest.title, data.latest.urgent ? 'error' : 'info', {
                     href: data.latest.href, sticky: true, icon: iconFor(data.latest.kind),
                     meta: shortTimeSince(data.latest.at),
                 });

@@ -75,6 +75,13 @@ class Notification(models.Model):
     def __str__(self):
         return f'{self.get_kind_display()} → {self.user_id}'
 
+    #: Título de una petición de atención humana urgente: lo que la distingue de una normal.
+    URGENT_TITLE = '🚨 Aviso urgente'
+
+    @property
+    def is_urgent(self):
+        return self.kind == self.Kind.HANDOFF_REQUESTED and self.title == self.URGENT_TITLE
+
     @property
     def is_read(self):
         return self.read_at is not None

@@ -19,7 +19,7 @@ from notifications.inbox import push_enabled, unread_count
 from notifications.models import Notification, NotificationPreference, PushSubscription
 
 PAGE_SIZE = 20
-RECENT_SIZE = 6
+RECENT_MAX = 50  # tope de seguridad: la burbuja hace scroll, no crece
 
 
 class NotificationAccessMixin(LoginRequiredMixin):
@@ -137,6 +137,7 @@ class NotificationCountView(NotificationAccessMixin, View):
                 'title': latest.title,
                 'body': latest.body,
                 'detail': latest.detail,
+                'urgent': latest.is_urgent,
                 'href': reverse('notifications:open', args=[latest.pk]),
                 'at': latest.created_at.isoformat(),
             }
@@ -152,7 +153,9 @@ class NotificationRecentView(NotificationAccessMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['recent'] = list(self.mine()[:RECENT_SIZE])
+        # La burbuja solo enseña lo que queda por leer (con scroll si hay muchas); el listado
+        # completo, leídas incluidas, está en «Ver todas».
+        context['recent'] = list(self.mine().filter(read_at=None)[:RECENT_MAX])
         context['unread_total'] = unread_count(self.request.user)
         return context
 

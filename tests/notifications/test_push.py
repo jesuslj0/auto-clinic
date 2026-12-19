@@ -35,7 +35,9 @@ def test_payload_is_generic(note, sub, patient_a):
         assert push.deliver([note.pk]) == 1
     data = wp.call_args.kwargs['data']
     assert patient_a.first_name not in data and patient_a.phone not in data
-    assert set(json.loads(data)) == {'title', 'body', 'url', 'tag'}
+    # `urgent` es solo una marca de prioridad (true/false), nunca un dato del paciente.
+    assert set(json.loads(data)) == {'title', 'body', 'url', 'tag', 'urgent'}
+    assert json.loads(data)['urgent'] is False
 
 
 def test_gone_subscription_is_deleted(note, sub):

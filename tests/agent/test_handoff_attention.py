@@ -352,3 +352,84 @@ class TestVisiblePending:
         marker = 'data-chat-handoff title'
         assert marker in html
         assert 'hidden' in html[html.index(marker): html.index(marker) + 400]
+
+
+class TestUrgentLooksUrgent:
+    def test_urgent_request_has_the_loud_generic_text_and_a_normal_one_does_not(
+        self, clinic_a, admin_user, django_capture_on_commit_callbacks
+    ):
+        from agent.handoff import request_human_handoff
+
+        urgent = ConversationSession.objects.create(clinic=clinic_a, phone='+34600000040')
+        normal = ConversationSession.objects.create(clinic=clinic_a, phone='+34600000041')
+        with django_capture_on_commit_callbacks(execute=True):
+            request_human_handoff(urgent, 'urgent')
+            request_human_handoff(normal, 'requested_human')
+
+        loud = Notification.objects.get(user=admin_user, object_id=str(urgent.pk))
+        calm = Notification.objects.get(user=admin_user, object_id=str(normal.pk))
+        assert loud.title == '🚨 Aviso urgente' and loud.is_urgent
+        assert calm.title == 'Un paciente necesita hablar contigo' and not calm.is_urgent
+        # Genérico: nada de nombres, teléfonos ni motivo clínico en lo que viaja por el push.
+        assert '+34' not in loud.title + loud.body and 'urgencia' not in (loud.title + loud.body).lower()
+
+    def test_an_urgency_upgrades_an_open_notice_of_the_same_chat(self, clinic_a, admin_user, django_capture_on_commit_callbacks):
+        from agent.handoff import request_human_handoff
+
+        session = ConversationSession.objects.create(clinic=clinic_a, phone='+34600000042')
+        with django_capture_on_commit_callbacks(execute=True):
+            request_human_handoff(session, 'requested_human')
+        with django_capture_on_commit_callbacks(execute=True):
+            request_human_handoff(session, 'urgent')
+
+        note = Notification.objects.get(user=admin_user, object_id=str(session.pk))
+        assert note.is_urgent and note.count == 2
+
+    def test_push_payload_and_priority_header(self, clinic_a, staff_user):
+        from notifications import push
+        from notifications.models import PushSubscription
+
+        loud = Notification.objects.create(
+            clinic=clinic_a, user=staff_user, kind='handoff_requested', title='🚨 Aviso urgente', body='b',
+        )
+        assert push.build_payload(loud)['urgent'] is True
+        PushSubscription.objects.create(user=staff_user, endpoint='https://push.example/2', p256dh='a', auth='b')
+        with patch.object(push, '_webpush') as webpush, patch.object(push.settings, 'VAPID_PRIVATE_KEY', 'k'), \
+                patch.object(push.settings, 'VAPID_PUBLIC_KEY', 'k'):
+            push.deliver([loud.pk])
+        assert webpush.call_args.kwargs['headers'] == {'Urgency': 'high'}
+
+
+class TestBellShowsOnlyUnread:
+    def _make(self, clinic, user, n, **extra):
+        return [
+            Notification.objects.create(clinic=clinic, user=user, kind='chat_message', title=f't{i}', body='b', **extra)
+            for i in range(n)
+        ]
+
+    def test_read_ones_stay_out_of_the_bell_but_in_the_full_list(self, clinic_a, client, admin_user):
+        unread = self._make(clinic_a, admin_user, 2)
+        read = self._make(clinic_a, admin_user, 1, read_at=timezone.now())
+        client.force_login(admin_user)
+
+        bell = client.get('/notificaciones/recientes/').content.decode()
+        full = client.get('/notificaciones/').content.decode()
+
+        for note in unread:
+            assert f'/notificaciones/{note.pk}/abrir/' in bell
+        assert f'/notificaciones/{read[0].pk}/abrir/' not in bell
+        assert f'/notificaciones/{read[0].pk}/abrir/' in full or 't0' in full
+        assert 'Ver todas' in bell
+
+    def test_many_unread_are_all_there_and_the_list_scrolls(self, clinic_a, client, admin_user):
+        self._make(clinic_a, admin_user, 12)
+        client.force_login(admin_user)
+
+        bell = client.get('/notificaciones/recientes/').content.decode()
+
+        assert bell.count('/abrir/') == 12
+        assert 'overflow-y-auto' in bell and 'max-h-80' in bell
+
+    def test_empty_message_says_no_unread(self, client, admin_user):
+        client.force_login(admin_user)
+        assert 'No tienes notificaciones sin leer' in client.get('/notificaciones/recientes/').content.decode()

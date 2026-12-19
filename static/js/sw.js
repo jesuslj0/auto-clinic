@@ -15,6 +15,8 @@ self.addEventListener('push', (event) => {
         tag: data.tag || undefined,
         icon: '/static/img/favicon/android-chrome-192x192.png',
         data: { url: data.url || '/notificaciones/' },
+        // Aviso urgente: no se esconde solo, vibra y vuelve a sonar aunque ya hubiera uno del mismo chat.
+        ...(data.urgent ? { requireInteraction: true, vibrate: [300, 120, 300, 120, 600], renotify: !!data.tag } : {}),
     }));
 });
 

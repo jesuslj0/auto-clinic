@@ -45,8 +45,14 @@ TEXTS = {
     Kind.EXPORT_READY: ('Exportación de datos', 'Una exportación ha terminado.'),
     # Genérico a propósito: ni nombre ni motivo (una «urgencia» ya es dato de salud)
     # viajan por el push. El nombre y el motivo van en `detail`, solo para el panel.
+    # Una petición urgente solo cambia a `URGENT_TEXT` (más abajo): «urgente» es prioridad,
+    # no dice qué le pasa a nadie.
     Kind.HANDOFF_REQUESTED: ('Un paciente necesita hablar contigo', 'Hay un chat esperando a una persona.'),
 }
+#: Una petición urgente se distingue a simple vista, también en el push: es una prioridad, no un
+#: dato de salud (no dice qué le pasa a nadie ni quién es). El motivo sigue solo en `detail`.
+URGENT_TEXT = (Notification.URGENT_TITLE, 'Un paciente necesita que le atienda una persona cuanto antes.')
+
 #: Cuerpo cuando una fila agrupa varios avisos.
 GROUPED_BODY = '{n} avisos nuevos.'
 
@@ -88,8 +94,11 @@ def recipients(clinic, kind, *, exclude_user=None, only_user=None):
     return [u for u in users if u.pk not in muted]
 
 
-def notify(clinic, kind, *, url='', object_id='', exclude_user=None, only_user=None, detail='') -> None:
-    """Avisa al personal de la clínica. Se ejecuta al confirmarse la transacción."""
+def notify(clinic, kind, *, url='', object_id='', exclude_user=None, only_user=None, detail='', urgent=False) -> None:
+    """Avisa al personal de la clínica. Se ejecuta al confirmarse la transacción.
+
+    `urgent` solo cambia el título y el cuerpo (más llamativos) y el trato del push.
+    """
     if clinic is None or not kind_is_valid(kind):
         return
     object_id = str(object_id or '')
@@ -100,7 +109,7 @@ def notify(clinic, kind, *, url='', object_id='', exclude_user=None, only_user=N
         try:
             with transaction.atomic():
                 _deliver(clinic_pk, kind, url=url, object_id=object_id, exclude_user=exclude_user,
-                         only_user=only_user, detail=detail)
+                         only_user=only_user, detail=detail, urgent=urgent)
         except Exception:
             # El aviso es un extra: nunca debe romper lo que lo originó.
             logger.exception('No se pudo crear la notificación %s', kind)
@@ -108,7 +117,7 @@ def notify(clinic, kind, *, url='', object_id='', exclude_user=None, only_user=N
     transaction.on_commit(run)
 
 
-def _deliver(clinic_pk, kind, *, url, object_id, exclude_user, only_user=None, detail=''):
+def _deliver(clinic_pk, kind, *, url, object_id, exclude_user, only_user=None, detail='', urgent=False):
     from core.models import Clinic
 
     clinic = Clinic.objects.filter(pk=clinic_pk).first()
@@ -118,7 +127,7 @@ def _deliver(clinic_pk, kind, *, url, object_id, exclude_user, only_user=None, d
     if not users:
         return
 
-    title, body = TEXTS[kind]
+    title, body = URGENT_TEXT if urgent else TEXTS[kind]
     now = timezone.now()
     touched = []
     for user in users:
@@ -133,9 +142,13 @@ def _deliver(clinic_pk, kind, *, url, object_id, exclude_user, only_user=None, d
             existing.count += 1
             existing.created_at = now
             existing.url = url or existing.url
-            existing.body = GROUPED_BODY.format(n=existing.count)
+            if urgent:
+                # Una urgencia sobre un aviso ya abierto del mismo chat lo sube de categoría.
+                existing.title, existing.body = title, body
+            elif existing.title != Notification.URGENT_TITLE:
+                existing.body = GROUPED_BODY.format(n=existing.count)
             existing.detail = detail or existing.detail
-            existing.save(update_fields=['count', 'created_at', 'url', 'body', 'detail'])
+            existing.save(update_fields=['count', 'created_at', 'url', 'title', 'body', 'detail'])
             touched.append(existing.pk)
         else:
             created = Notification.objects.create(

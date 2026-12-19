@@ -191,6 +191,7 @@ def request_human_handoff(session, reason, professional_name='') -> HandoffResul
             object_id=locked.pk,
             detail=_request_detail(locked, reason, professional),
             only_user=professional.user if professional is not None else None,
+            urgent=reason == Reason.URGENT,
         )
     return HandoffResult(session=locked, reason=reason, professional=professional)
 
@@ -264,6 +265,7 @@ def _escalate_one(pk, now) -> bool:
             url=_thread_url(session),
             object_id=session.pk,
             detail=f'{prefix} desde hace {_ago(minutes)}: {text}',
+            urgent=session.handoff_reason == Reason.URGENT,
         )
     return True
 
@@ -323,6 +325,7 @@ def send_deferred_reminders(now=None) -> int:
                     object_id=session.pk,
                     detail=f'Recordatorio: {_request_detail(session, session.handoff_reason, professional)}',
                     only_user=professional.user if professional is not None else None,
+                    urgent=session.handoff_reason == Reason.URGENT,
                 )
                 sent += 1
         except Exception:

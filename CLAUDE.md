@@ -585,7 +585,9 @@ orquestador. El `phone` lo fija n8n con el del remitente real, no el LLM. Reglas
 - **A quién avisa:** si el paciente nombró a alguien y `resolve_professional()` lo reconoce **sin ambigüedad** (activo,
   de la clínica, sin tildes ni tratamiento, todas las palabras presentes), solo a esa persona (`only_user`). Nombre
   desconocido o ambiguo, o sin nombre → todo el personal: nunca se adivina a quién.
-- **Privacidad:** categoría `Kind.HANDOFF_REQUESTED`. El push es genérico («Un paciente necesita hablar contigo»); el
+- **Privacidad:** categoría `Kind.HANDOFF_REQUESTED`. El push es genérico («Un paciente necesita hablar contigo»); una urgencia lo
+  lleva más llamativo, **«🚨 Aviso urgente»** (`notifications.inbox.URGENT_TEXT`: prioridad, no un dato de salud; en el móvil
+  no desaparece solo, vibra y va con `Urgency: high`; en el panel, fila y aviso en rojo); el
   nombre, el profesional pedido y el motivo («Posible urgencia: …») van solo en `detail`, que no sale del panel. Ampliar el
   push es una decisión de privacidad.
 - **Se ve el porqué:** etiqueta «Urgencia» / «Pide persona» en la lista de chats y banner en la cabecera del hilo

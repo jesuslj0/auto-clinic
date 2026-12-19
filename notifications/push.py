@@ -24,6 +24,8 @@ def build_payload(notification) -> dict:
         'body': notification.body,
         'url': notification.url or '/notificaciones/',
         'tag': f'{notification.kind}:{notification.object_id}' if notification.object_id else notification.kind,
+        # Solo una marca de prioridad: el service worker lo hace persistente y con vibración.
+        'urgent': notification.is_urgent,
     }
 
 
@@ -55,6 +57,7 @@ def deliver(notification_ids) -> int:
                     vapid_private_key=settings.VAPID_PRIVATE_KEY,
                     vapid_claims={'sub': f'mailto:{settings.VAPID_CLAIMS_EMAIL}'},
                     ttl=TTL_SECONDS,
+                    headers={'Urgency': 'high'} if notification.is_urgent else None,
                 )
             except WebPushException as exc:
                 status = getattr(getattr(exc, 'response', None), 'status_code', None)

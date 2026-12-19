@@ -14,15 +14,21 @@ blur, si no se vería su borde recto). Sin bordes propios, no vuelven las esquin
 base.html (`--app-header-h`) para lo que las páginas fijan debajo de ella.
 
 En escritorio la fila es una rejilla de tres columnas: saludo y fecha a la izquierda,
-buscador en el centro (la columna central mide lo mismo que su `max-w-md`, y las
-laterales se reparten el resto a partes iguales, así que queda centrado de verdad) y
-campana + perfil a la derecha. Por debajo de `lg` sigue siendo una fila flex: menú,
+buscador en el centro y «+ Nuevo», campana y perfil a la derecha. La derecha nunca baja de
+lo que ocupa su contenido (`max-content`) y el buscador cede hasta `12rem`: con el menú
+lateral abierto el contenido es estrecho y, si no, los botones se montaban sobre el
+buscador. Con sitio de sobra el buscador queda centrado (28 rem y laterales iguales); con
+poco, se desplaza. El saludo solo sale desde `xl`, que es cuando su columna lo admite, y
+nunca sobrepasa su columna (`max-w-full` + `overflow-hidden`, para que se recorte con «…»). Buscador y
+acciones llevan su columna fijada (`lg:col-start-2/3`): si no, al ocultarse el saludo se correrían una columna. El nombre del
+perfil solo se escribe donde cabe: en tablet (`md`) y en pantallas muy anchas (`2xl`); entre
+medias queda el avatar. Por debajo de `lg` sigue siendo una fila flex: menú,
 buscador y acciones, sin saludo (no cabe).{% endcomment %}
 <div class="relative border-b border-line bg-surface lg:pointer-events-none lg:border-0 lg:bg-transparent lg:pt-3">
     <div aria-hidden="true"
          class="pointer-events-none absolute inset-x-0 -bottom-4 top-0 hidden bg-gradient-to-b from-canvas via-canvas/70 to-transparent backdrop-blur-md [-webkit-mask-image:linear-gradient(to_bottom,black_45%,transparent)] [mask-image:linear-gradient(to_bottom,black_45%,transparent)] lg:block"></div>
     <div class="relative mx-auto max-w-page lg:px-8">
-    <div class="flex items-center gap-2 px-4 py-1.5 sm:gap-4 sm:px-6 sm:py-2.5 lg:pointer-events-auto lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)_minmax(0,1fr)] lg:gap-6 lg:rounded-2xl lg:bg-surface lg:px-4 lg:shadow-soft lg:ring-1 lg:ring-line">
+    <div class="flex items-center gap-2 px-4 py-1.5 sm:gap-4 sm:px-6 sm:py-2.5 lg:pointer-events-auto lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(12rem,28rem)_minmax(max-content,1fr)] lg:gap-6 lg:rounded-2xl lg:bg-surface lg:px-4 lg:shadow-soft lg:ring-1 lg:ring-line">
         {% comment %}Botón del menú, solo en móvil: el sidebar se oculta por debajo de
         `lg`. Lleva el badge de chats sin leer, que mantiene al día `chat_live.js`
         (busca todos los `[data-chat-unread]` de la página).{% endcomment %}
@@ -44,13 +50,13 @@ buscador y acciones, sin saludo (no cabe).{% endcomment %}
             {% endif %}
         </button>
 
-        {% comment %}Saludo y fecha (solo escritorio). Vienen de
+        {% comment %}Saludo y fecha (solo pantallas anchas, `xl`). Vienen de
         `core.context_processors.topbar_greeting`; antes iban bajo el título del Panel.
         Llevan al Panel, que es «el inicio»: desde cualquier página, un clic en el
         saludo vuelve a él. `justify-self-start` para que la zona pulsable sea solo el
         texto y no toda la columna.{% endcomment %}
         <a href="{% url 'core:dashboard' %}"
-           class="group hidden min-w-0 justify-self-start rounded-xl leading-tight transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 lg:block"
+           class="group hidden min-w-0 max-w-full justify-self-start overflow-hidden rounded-xl leading-tight transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 xl:block"
            title="Ir al Panel">
             <span class="block truncate text-sm font-semibold text-content transition group-hover:text-brand-fg">{{ topbar_greeting }}{% if request.user.first_name %}, {{ request.user.first_name }}{% endif %}</span>
             <span class="block truncate text-xs text-content-subtle">{{ topbar_today|date:"l, j \d\e F"|capfirst }}</span>
@@ -65,7 +71,7 @@ buscador y acciones, sin saludo (no cabe).{% endcomment %}
         de `sm`, 640 px) el placeholder se acorta a «Buscar…»: un placeholder no se
         cambia con CSS, así que lo hace Alpine con `matchMedia` y sigue al girar el
         teléfono o redimensionar.{% endcomment %}
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1 lg:col-start-2">
             <form method="get" action="{% url 'core:search' %}" role="search"
                   class="relative w-full max-w-md"
                   x-data="{ has: false, wide: window.matchMedia('(min-width: 640px)').matches }"
@@ -107,7 +113,7 @@ buscador y acciones, sin saludo (no cabe).{% endcomment %}
 
         {% comment %}Acciones de la derecha, juntas para que en escritorio vayan a la
         tercera columna, pegadas al borde.{% endcomment %}
-        <div class="flex flex-shrink-0 items-center gap-2 sm:gap-4 lg:justify-self-end">
+        <div class="flex flex-shrink-0 items-center gap-2 sm:gap-4 lg:col-start-3 lg:justify-self-end">
         {% comment %}Acceso directo «+ Nuevo»: un botón y un menú corto en vez de un icono
         por acción, para que se entienda sin pensar. Dos grupos: el día a día (cita,
         paciente, procedimiento) y lo administrativo (factura, compra). Todos llevan al
@@ -218,7 +224,7 @@ buscador y acciones, sin saludo (no cabe).{% endcomment %}
                     {{ request.user.get_full_name|default:request.user.email|make_list|first|upper }}
                 </span>
             {% endif %}
-            <div class="hidden min-w-0 leading-tight sm:block">
+            <div class="hidden min-w-0 max-w-[12rem] leading-tight md:block lg:hidden 2xl:block">
                 <p class="truncate text-sm font-semibold text-content">{{ request.user.get_full_name|default:request.user.email }}</p>
                 {% if professional %}
                     <p class="truncate text-xs font-medium text-brand-fg">{{ professional.get_professional_type_display }}</p>
