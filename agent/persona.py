@@ -31,20 +31,32 @@ AI_NOTICE = (
     'conversación se guardan y que las notas de voz se transcriben a texto'
 )
 
+# Con presentación de la clínica, el aviso va en una frase aparte y no nombra otra vez la
+# clínica: la presentación ya lo hace.
+AI_NOTICE_AFTER_WELCOME = (
+    'que eres un asistente de inteligencia artificial, que los mensajes de la conversación '
+    'se guardan y que las notas de voz se transcriben a texto'
+)
+
 WELCOME_LINE = (
     'PRIMER MENSAJE A UN CONTACTO NUEVO (ES PRIMER MENSAJE=true y aún no es paciente de la '
-    'clínica): empieza SIEMPRE con esta presentación de la clínica, copiada tal cual, sin '
-    'resumirla ni cambiarla: {welcome}. Justo después, en el mismo mensaje y en UNA frase '
-    'corta, di ' + AI_NOTICE + ', sin repetir lo que la presentación ya haya dicho (si ya '
-    'dice que eres un asistente automático, basta con precisar que es de inteligencia '
-    'artificial; no vuelvas a nombrar la clínica). Si el paciente ya ha preguntado algo, '
-    'respóndele a continuación en ese mismo mensaje; si solo saluda, no añadas nada más.'
+    'clínica): el mensaje lleva DOS párrafos separados por una línea en blanco. '
+    'Párrafo 1: la presentación de la clínica, copiada tal cual, sin resumirla ni cambiarla: '
+    '{welcome}. Las comillas « » solo delimitan el texto en estas instrucciones: NO las '
+    'escribas en el mensaje. Esa presentación ya es tu presentación: no te presentes otra vez. '
+    'Párrafo 2, en UNA frase corta: ' + AI_NOTICE_AFTER_WELCOME + ' (precisa lo de '
+    'inteligencia artificial aunque la presentación ya diga «asistente automático»; no vuelvas '
+    'a nombrar la clínica ni repitas lo que la presentación ya haya dicho). Esa frase es el '
+    'AVISO OBLIGATORIO DE IA Y PRIVACIDAD de este mensaje: no lo des otra vez. Si el paciente '
+    'ya ha preguntado algo, respóndele en un tercer párrafo, también separado por una línea '
+    'en blanco; si solo saluda, no añadas nada más.'
 )
 
 PRIVACY_NOTICE_LINE = (
     'AVISO OBLIGATORIO DE IA Y PRIVACIDAD: en tu primer mensaje de la conversación (cuando '
     'ES PRIMER MENSAJE=true, sea el paciente nuevo o conocido), incluye en ese mismo mensaje, '
-    'con tus palabras y en una o dos frases cortas, ' + AI_NOTICE + '. Es la excepción a '
+    'con tus palabras y en una o dos frases cortas, ' + AI_NOTICE + '. Si ya lo has dado en la '
+    'frase que sigue a la presentación de un contacto nuevo, no lo repitas. Es la excepción a '
     'cualquier regla que te diga que no hables de la transcripción o del registro de la '
     'conversación. Dilo una sola vez; no lo repitas en los mensajes siguientes salvo que el '
     'paciente pregunte por sus datos o su privacidad. No pongas ningún enlace en ese aviso.'

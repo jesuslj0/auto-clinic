@@ -87,13 +87,19 @@ class TestPersonaPrompt:
         prompt = build_persona_prompt(profile_a)
 
         welcome_line = next(line for line in prompt.splitlines() if line.startswith('PRIMER MENSAJE'))
-        assert 'empieza SIEMPRE con esta presentación' in welcome_line
+        assert 'Párrafo 1: la presentación de la clínica' in welcome_line
         assert 'copiada tal cual' in welcome_line
         assert '«Somos la clínica de podología del barrio.»' in welcome_line
         assert welcome_line.index('«Somos') < welcome_line.index('asistente de inteligencia artificial')
         assert 'las notas de voz se transcriben' in welcome_line
         assert 'http' not in welcome_line
-        assert 'sin repetir lo que la presentación ya haya dicho' in welcome_line
+        # Dos párrafos separados, sin guillemotes en el mensaje, y el aviso no se da dos veces.
+        assert 'separados por una línea en blanco' in welcome_line
+        assert 'NO las escribas en el mensaje' in welcome_line
+        assert 'no vuelvas a nombrar la clínica' in welcome_line
+        assert 'no lo des otra vez' in welcome_line
+        notice_line = next(line for line in prompt.splitlines() if line.startswith('AVISO OBLIGATORIO'))
+        assert 'no lo repitas' in notice_line and 'presentación de un contacto nuevo' in notice_line
 
     def test_welcome_with_braces_does_not_break_the_prompt(self, profile_a):
         profile_a.welcome_message = 'Hola {nombre}, somos {clinic}.'
