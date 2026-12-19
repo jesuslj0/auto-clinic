@@ -73,6 +73,11 @@ class TestLoCobradoEsDineroQueEntro:
         revenue = dashboard_revenue(admin_user, today)
 
         assert revenue['collected'] == Decimal('35.00')
+        assert revenue['payment_count'] == 2
+        assert revenue['average_payment'] == Decimal('17.50')
+        assert revenue['by_method'] == [
+            {'label': 'Tarjeta', 'amount': Decimal('35.00'), 'pct': 100},
+        ]
 
     def test_un_cobro_del_mes_pasado_queda_fuera(self, admin_user, issued_invoice_a, today):
         """El corte es el mes natural, no «los últimos treinta días»."""

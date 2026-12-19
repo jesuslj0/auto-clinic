@@ -6,6 +6,10 @@ así el menú del día a día cabe de un vistazo. Nace cerrado, salvo que la sec
 activa sea una de las suyas — si no, el enlace en el que estás quedaría
 escondido. No se recuerda abierto a propósito: el estado por defecto es cerrado.
 
+Con el sidebar de escritorio plegado, pulsar un grupo despliega el panel y abre el
+grupo (`acSidebar.expandFor`): a solo iconos sus apartados no se distinguen.
+«Configuración» y «Facturación» van juntas al final.
+
 El icono de llave inglesa que era de «Servicios» pasa al grupo (es el que dice
 «ajustes») y el catálogo se queda con la etiqueta de precio, que es lo que
 realmente es.{% endcomment %}
@@ -65,12 +69,20 @@ realmente es.{% endcomment %}
     </span>
     </span>
 </a>
+{% comment %}«Agente WhatsApp» es un solo enlace: sus apartados (Chat, Personalidad, Plantillas,
+Configuración) ya se ven como pestañas dentro de la página (`agent/settings/_layout.html`).{% endcomment %}
+<a href="{% url 'agent_settings:test' %}" title="Agente WhatsApp" class="sidebar-link group flex items-center gap-3 rounded-xl border px-4 py-3 transition {% if section == 'agent' %}border-brand-line bg-brand-soft{% else %}border-transparent text-content-muted hover:border-brand-line hover:bg-brand-soft hover:text-brand-fg{% endif %}">
+    <svg class="h-5 w-5 flex-shrink-0 {% if section == 'agent' %}text-brand-fg{% else %}text-content-faint group-hover:text-brand-fg{% endif %}" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
+    </svg>
+    <span class="sidebar-label{% if section == 'agent' %} bg-brand-gradient bg-clip-text font-semibold text-transparent{% endif %}">Agente WhatsApp</span>
+</a>
 {% comment %}«Facturación» es un grupo, como «Configuración»: lo que la clínica cobra
 (facturas a pacientes) y lo que paga (compras: documentos de proveedores, pedidos y
 proveedores). Cada apartado tiene su propia `section`.{% endcomment %}
 {% with billing_sections='billing products fiscal purchases purchase_orders suppliers ledgers' %}
 <div x-data="{ open: {% if section in billing_sections %}true{% else %}false{% endif %}, active: {% if section in billing_sections %}true{% else %}false{% endif %} }" class="space-y-1">
-    <button type="button" @click="open = !open" :aria-expanded="open ? 'true' : 'false'" aria-controls="sidebar-billing" title="Facturación"
+    <button type="button" @click="open = window.acSidebar.expandFor($el) || !open" :aria-expanded="open ? 'true' : 'false'" aria-controls="sidebar-billing" title="Facturación"
             class="sidebar-link flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition {% if section in billing_sections %}sidebar-group-open{% else %}sidebar-group-idle{% endif %}"
             :class="{ 'sidebar-group-open': open, 'sidebar-group-active': !open && active, 'sidebar-group-idle': !open && !active }">
         <svg class="sidebar-group-icon h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
@@ -129,17 +141,9 @@ proveedores). Cada apartado tiene su propia `section`.{% endcomment %}
     </div>
 </div>
 {% endwith %}
-{% comment %}«Agente WhatsApp» es un solo enlace: sus apartados (Chat, Personalidad, Plantillas,
-Configuración) ya se ven como pestañas dentro de la página (`agent/settings/_layout.html`).{% endcomment %}
-<a href="{% url 'agent_settings:test' %}" title="Agente WhatsApp" class="sidebar-link group flex items-center gap-3 rounded-xl border px-4 py-3 transition {% if section == 'agent' %}border-brand-line bg-brand-soft{% else %}border-transparent text-content-muted hover:border-brand-line hover:bg-brand-soft hover:text-brand-fg{% endif %}">
-    <svg class="h-5 w-5 flex-shrink-0 {% if section == 'agent' %}text-brand-fg{% else %}text-content-faint group-hover:text-brand-fg{% endif %}" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
-    </svg>
-    <span class="sidebar-label{% if section == 'agent' %} bg-brand-gradient bg-clip-text font-semibold text-transparent{% endif %}">Agente WhatsApp</span>
-</a>
 {% with settings_sections='services professionals knowledge clinic exports' %}
 <div x-data="{ open: {% if section in settings_sections %}true{% else %}false{% endif %}, active: {% if section in settings_sections %}true{% else %}false{% endif %} }" class="space-y-1">
-    <button type="button" @click="open = !open" :aria-expanded="open ? 'true' : 'false'" aria-controls="sidebar-settings" title="Configuración"
+    <button type="button" @click="open = window.acSidebar.expandFor($el) || !open" :aria-expanded="open ? 'true' : 'false'" aria-controls="sidebar-settings" title="Configuración"
             class="sidebar-link flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition {% if section in settings_sections %}sidebar-group-open{% else %}sidebar-group-idle{% endif %}"
             :class="{ 'sidebar-group-open': open, 'sidebar-group-active': !open && active, 'sidebar-group-idle': !open && !active }">
         <svg class="sidebar-group-icon h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">

@@ -68,6 +68,15 @@ class TestColapso:
         assert len(enlaces) >= 11
         assert all('class="sidebar-label' in enlace for enlace in enlaces)
 
+    def test_pulsar_un_grupo_plegado_despliega_el_panel(self, panel):
+        assert 'window.acSidebar.expandFor($el) || !open' in panel
+        assert 'expandFor: function' in panel
+
+    def test_facturacion_y_configuracion_van_juntas_al_final(self, panel):
+        orden = [panel.index(f'title="{t}"') for t in ('Agente WhatsApp', 'Facturación', 'Configuración')]
+
+        assert orden == sorted(orden)
+
     def test_las_etiquetas_no_se_borran_del_documento(self, panel):
         """Se desvanecen con `opacity`: un icono sin nombre accesible no es un enlace.
 

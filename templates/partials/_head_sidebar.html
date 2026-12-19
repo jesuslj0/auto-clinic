@@ -52,6 +52,13 @@ diseño por más sitios. Aquí queda solo el estado.
                 var collapsed = !this.isCollapsed();
                 try { localStorage.setItem(KEY, collapsed ? 'collapsed' : 'expanded'); } catch (e) {}
                 apply(collapsed);
+            },
+            // Despliega el panel si `el` está en el sidebar de escritorio y este
+            // está plegado; devuelve si lo ha hecho. En móvil no hay plegado.
+            expandFor: function (el) {
+                if (!this.isCollapsed() || !el.closest('.sidebar-desktop')) return false;
+                this.toggle();
+                return true;
             }
         };
 

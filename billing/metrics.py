@@ -15,8 +15,8 @@ tarde o temprano dirían cosas distintas en dos pantallas.
 
 Todo se agrega en la base de datos, y son **cinco consultas** en total (las tres de abajo más las dos listas cortas):
 
-1. la serie diaria de cobros del mes (de la que sale también el total, sumando
-   como mucho 31 filas ya traídas, en vez de repetir el agregado),
+1. los cobros del mes por día y forma de pago (de ahí salen la serie, el total,
+   el número de cobros y el reparto, sin repetir el agregado),
 2. el mismo tramo del mes anterior, para la comparación,
 3. facturado, pendiente de cobro y nº de impagadas, las tres en un solo
    `aggregate` con `filter=` por expresión.
@@ -100,29 +100,53 @@ def _delta_pct(current: Decimal, previous: Decimal) -> int | None:
     return int(round((current - previous) / previous * 100))
 
 
-def _daily_series(user, month_start: date, month_end: date, today: date) -> list[dict]:
-    """Un punto por CADA día del mes, con lo cobrado ese día.
-
-    La consulta solo devuelve los días en que entró dinero; el resto se rellenan
-    a cero aquí. Una gráfica que se salta los días vacíos miente sobre el ritmo
-    del mes: comprime los huecos y hace parecer constante lo que fue a rachas.
+def _month_payment_rows(user, month_start: date, month_end: date) -> list[dict]:
+    """Cobros del mes agrupados por día y forma de pago, en una sola consulta.
 
     `TruncDate` agrupa por día **en la zona horaria local**, que es la que ve
     quien mira el panel — no la UTC en que se guarda `paid_at`.
+    """
+    return list(
+        payments_for(user)
+        .filter(paid_at__date__gte=month_start, paid_at__date__lte=month_end)
+        .annotate(day=TruncDate('paid_at'))
+        .values('day', 'method')
+        .annotate(amount=Sum('amount'), n=Count('id'))
+        .order_by('day', 'method')
+    )
+
+
+def _by_method(rows: list[dict], total: Decimal) -> list[dict]:
+    """Reparto de lo cobrado por forma de pago, de mayor a menor."""
+    from billing.models import Payment
+
+    amounts: dict[str, Decimal] = {}
+    for row in rows:
+        amounts[row['method']] = amounts.get(row['method'], ZERO) + row['amount']
+    return [
+        {
+            'label': Payment.Method(method).label,
+            'amount': amount,
+            'pct': int(round(amount / total * 100)) if total > 0 else 0,
+        }
+        for method, amount in sorted(amounts.items(), key=lambda item: -item[1])
+    ]
+
+
+def _daily_series(rows: list[dict], month_start: date, month_end: date, today: date) -> list[dict]:
+    """Un punto por CADA día del mes, con lo cobrado ese día.
+
+    `rows` solo trae los días en que entró dinero; el resto se rellenan a cero
+    aquí. Una gráfica que se salta los días vacíos miente sobre el ritmo del
+    mes: comprime los huecos y hace parecer constante lo que fue a rachas.
 
     `pct` se normaliza contra el máximo diario, no contra el total: lo que se
     quiere ver es la forma del mes, y contra el total todas las barras serían
     igual de planas.
     """
-    rows = (
-        payments_for(user)
-        .filter(paid_at__date__gte=month_start, paid_at__date__lte=month_end)
-        .annotate(day=TruncDate('paid_at'))
-        .values('day')
-        .annotate(amount=Sum('amount'))
-        .order_by('day')
-    )
-    by_day = {row['day']: row['amount'] or ZERO for row in rows}
+    by_day: dict[date, Decimal] = {}
+    for row in rows:
+        by_day[row['day']] = by_day.get(row['day'], ZERO) + row['amount']
     peak = max(by_day.values(), default=ZERO)
 
     series = []
@@ -158,7 +182,8 @@ def dashboard_revenue(user, today: date) -> dict:
     from billing.models import PatientInvoice
 
     month_start, month_end = _month_bounds(today)
-    series = _daily_series(user, month_start, month_end, today)
+    payment_rows = _month_payment_rows(user, month_start, month_end)
+    series = _daily_series(payment_rows, month_start, month_end, today)
     collected = sum((point['amount'] for point in series), ZERO)
 
     paid_points = [point for point in series if point['amount'] > 0]
@@ -248,6 +273,11 @@ def dashboard_revenue(user, today: date) -> dict:
             for row in unbilled_by_patient
         ],
         'collected': collected,
+        'payment_count': (payment_count := sum(row['n'] for row in payment_rows)),
+        'average_payment': (
+            (collected / payment_count).quantize(Decimal('0.01')) if payment_count else None
+        ),
+        'by_method': _by_method(payment_rows, collected),
         'series': series,
         'best_day': best_day,
         'previous_collected': previous_collected,

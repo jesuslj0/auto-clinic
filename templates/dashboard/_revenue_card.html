@@ -15,13 +15,12 @@ los seiscientos píxeles del fondo gritaba más que el dato; concentrado en la
 gráfica, el mismo color señala justo lo que hay que mirar. Todo va con tokens
 semánticos, así que el tema claro y el oscuro salen solos.
 
-Ocupa todo el ancho del panel: a la izquierda lo cobrado, la gráfica y los tres
-KPI; a la derecha, separadas por una línea, las dos listas que los desglosan
-(«Más antiguas por cobrar» y «Sin facturar»), una al lado de la otra en pantallas
-anchas. Sin listas, la parte de la izquierda se queda sola a todo el ancho.
+Ocupa todo el ancho del panel, en dos columnas desde `lg`: a la izquierda lo
+cobrado, la gráfica y los tres KPI (con ancho máximo: treinta barras no necesitan
+más); a la derecha el resumen de los cobros del mes y, si las hay, las dos listas
+que desglosan lo pendiente («Más antiguas por cobrar» y «Sin facturar»).
 {% endcomment %}
-{% with has_lists=revenue.oldest_unpaid|default:revenue.unbilled_by_patient %}
-<article class="grid gap-6 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6 {% if has_lists %}lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-8{% endif %}">
+<article class="grid gap-6 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line sm:p-6 lg:grid-cols-2 lg:gap-8 xl:grid-cols-[minmax(0,34rem)_minmax(0,1fr)]">
 <div class="flex min-w-0 flex-col">
 
     {# --- Lo cobrado, y cómo va respecto al mes pasado --- #}
@@ -179,14 +178,57 @@ anchas. Sin listas, la parte de la izquierda se queda sola a todo el ancho.
 
 </div>
 
-    {# --- Qué hacer con ese dinero: las facturas más antiguas por cobrar y a quién facturar --- #}
+<div class="flex min-w-0 flex-col gap-5 border-t border-line pt-5 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+
+    {# --- Cómo han entrado los cobros del mes --- #}
+    <div>
+        <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Resumen del mes</p>
+        <dl class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+            <div class="rounded-2xl bg-muted p-3">
+                <dt class="text-xs font-medium text-content-subtle">Cobros</dt>
+                <dd class="mt-1 text-lg font-semibold text-content">{{ revenue.payment_count }}</dd>
+            </div>
+            <div class="rounded-2xl bg-muted p-3">
+                <dt class="text-xs font-medium text-content-subtle">Cobro medio</dt>
+                <dd class="mt-1 text-lg font-semibold text-content">{% if revenue.average_payment is None %}—{% else %}{{ revenue.average_payment|euros }}{% endif %}</dd>
+            </div>
+            <div class="rounded-2xl bg-muted p-3">
+                <dt class="text-xs font-medium text-content-subtle">Mejor día{% if revenue.best_day %} ({{ revenue.best_day.date|date:'j' }}){% endif %}</dt>
+                <dd class="mt-1 text-lg font-semibold text-content">{% if revenue.best_day %}{{ revenue.best_day.amount|euros }}{% else %}—{% endif %}</dd>
+            </div>
+            <div class="rounded-2xl bg-muted p-3">
+                <dt class="text-xs font-medium text-content-subtle">Mes anterior, mismos días</dt>
+                <dd class="mt-1 text-lg font-semibold text-content">{{ revenue.previous_collected|euros }}</dd>
+            </div>
+        </dl>
+    </div>
+
+    <div>
+        <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Formas de pago</p>
+        {% if revenue.by_method %}
+        <ul class="mt-2 space-y-2.5">
+            {% for row in revenue.by_method %}
+            <li>
+                <div class="flex items-center justify-between gap-2 text-sm">
+                    <span class="truncate text-content">{{ row.label }}</span>
+                    <span class="flex-shrink-0 font-semibold text-content">{{ row.amount|euros }} <span class="text-xs font-normal text-content-subtle">· {{ row.pct }} %</span></span>
+                </div>
+                <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-muted"><div style="width: {{ row.pct }}%" class="h-full rounded-full bg-brand-500"></div></div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="mt-2 text-sm text-content-subtle">Todavía no hay cobros este mes.</p>
+        {% endif %}
+    </div>
+
     {% comment %}
-    Las dos listas desglosan las cifras de la izquierda («Por cobrar» y «Sin
+    Las dos listas desglosan las cifras de la primera columna («Por cobrar» y «Sin
     facturar»). De los procedimientos solo se enseña cuántos y cuánto por paciente:
     qué se hizo es historia clínica.
     {% endcomment %}
     {% if revenue.oldest_unpaid or revenue.unbilled_by_patient %}
-    <div class="grid content-start gap-4 border-t border-line pt-5 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0 {% if revenue.oldest_unpaid and revenue.unbilled_by_patient %}sm:grid-cols-2 sm:gap-6{% endif %}">
+    <div class="grid content-start gap-4 border-t border-line pt-5 {% if revenue.oldest_unpaid and revenue.unbilled_by_patient %}sm:grid-cols-2 sm:gap-6 lg:grid-cols-1 xl:grid-cols-2{% endif %}">
         {% if revenue.oldest_unpaid %}
         <div>
             <p class="text-xs font-semibold uppercase tracking-wide text-content-faint">Más antiguas por cobrar</p>
@@ -226,5 +268,5 @@ anchas. Sin listas, la parte de la izquierda se queda sola a todo el ancho.
         {% endif %}
     </div>
     {% endif %}
+</div>
 </article>
-{% endwith %}
