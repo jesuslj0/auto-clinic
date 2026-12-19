@@ -12,7 +12,7 @@ def session(clinic_a):
 
 
 def _msg(session, **kw):
-    data = dict(session=session, direction='outbound', sender='agent', message_type='text', body='hola')
+    data = dict(session=session, clinic=session.clinic, direction='outbound', sender='agent', message_type='text', body='hola')
     data.update(kw)
     return ChatMessage.objects.create(**data)
 
