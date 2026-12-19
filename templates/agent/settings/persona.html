@@ -1,4 +1,5 @@
 {% extends 'agent/settings/_layout.html' %}
+{% load static %}
 
 {% block tab_heading %}Personalidad del agente{% endblock %}
 {% block tab_subheading %}Cambia el estilo del agente: su nombre, cómo habla y cómo se presenta.{% endblock %}
@@ -42,20 +43,48 @@
 
         {# Presentación #}
         {% with field=form.welcome_message %}
-        <div x-data="{ count: {{ field.value|default:''|length }} }">
+        <div x-data="welcomeEditor()" @keydown.escape="emojiOpen = false">
             <div class="mb-1.5 flex items-baseline justify-between gap-3">
                 <label for="{{ field.id_for_label }}" class="block text-sm font-medium text-content-muted">{{ field.label|capfirst }}</label>
                 <span class="text-xs tabular-nums text-content-faint"><span x-text="count"></span>/{{ welcome_max|default:500 }}</span>
             </div>
+
+            {# Barra de formato: escribe la sintaxis de WhatsApp #}
+            <div class="relative mb-2 flex flex-wrap items-center gap-1 rounded-xl border border-line bg-muted p-1">
+                <button type="button" @click="wrap('*')" title="Negrita: *texto*" aria-label="Negrita"
+                        class="h-8 w-8 rounded-lg text-sm font-bold text-content-muted transition hover:bg-surface hover:text-content">B</button>
+                <button type="button" @click="wrap('_')" title="Cursiva: _texto_" aria-label="Cursiva"
+                        class="h-8 w-8 rounded-lg text-sm italic text-content-muted transition hover:bg-surface hover:text-content">I</button>
+                <button type="button" @click="wrap('~')" title="Tachado: ~texto~" aria-label="Tachado"
+                        class="h-8 w-8 rounded-lg text-sm text-content-muted line-through transition hover:bg-surface hover:text-content">S</button>
+                <span class="mx-1 h-5 w-px bg-line-strong" aria-hidden="true"></span>
+                <button type="button" @click="emojiOpen = !emojiOpen" :aria-expanded="emojiOpen" title="Insertar emoji" aria-label="Insertar emoji"
+                        class="h-8 rounded-lg px-2 text-base transition hover:bg-surface">😊</button>
+                <div x-show="emojiOpen" x-cloak @click.outside="emojiOpen = false"
+                     class="absolute left-0 top-full z-20 mt-1 grid w-64 grid-cols-7 gap-0.5 rounded-xl border border-line bg-surface-raised p-2 shadow-soft">
+                    <template x-for="emoji in emojis" :key="emoji">
+                        <button type="button" @click="addEmoji(emoji)" x-text="emoji"
+                                class="h-8 rounded-lg text-lg transition hover:bg-muted"></button>
+                    </template>
+                </div>
+            </div>
+
             <textarea name="{{ field.html_name }}"
                       id="{{ field.id_for_label }}"
-                      rows="4"
+                      x-ref="field"
+                      rows="6"
                       maxlength="500"
-                      @input="count = $event.target.value.length"
-                      placeholder="Ej. Somos una clínica de podología en el centro de Sevilla. Te ayudo a pedir cita, consultar precios y resolver dudas."
+                      @input="text = $event.target.value"
+                      placeholder="Ej. ¡Hola! 👋 Somos *Clínica Ejemplo*, podología en el centro de Sevilla.&#10;&#10;Te ayudo a pedir cita y resolver dudas."
                       class="block w-full rounded-xl border {% if field.errors %}border-danger focus:ring-danger{% else %}border-line-strong focus:ring-brand-500{% endif %} bg-surface px-4 py-2.5 text-sm text-content shadow-sm focus:border-transparent focus:outline-none focus:ring-2 transition">{{ field.value|default:'' }}</textarea>
-            <p class="mt-1.5 text-xs text-content-faint">{{ field.help_text }}</p>
+            <p class="mt-1.5 text-xs text-content-faint">{{ field.help_text }} Formato de WhatsApp: *negrita*, _cursiva_, ~tachado~; Intro para un salto de línea.</p>
             {% if field.errors %}<p class="mt-1 text-xs text-danger">{{ field.errors|join:", " }}</p>{% endif %}
+
+            {# Vista previa #}
+            <div x-show="text.trim()" x-cloak class="mt-3 rounded-2xl bg-muted p-3">
+                <p class="mb-1.5 text-xs font-medium text-content-subtle">Así lo verá el paciente</p>
+                <div class="max-w-sm rounded-xl rounded-tl-sm bg-surface px-3.5 py-2.5 text-sm leading-relaxed text-content shadow-sm ring-1 ring-line break-words" x-html="preview"></div>
+            </div>
         </div>
         {% endwith %}
 
@@ -108,4 +137,8 @@
         </a>
     </aside>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'js/welcome_editor.js' %}"></script>
 {% endblock %}

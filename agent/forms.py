@@ -7,11 +7,29 @@ from agent.models import AgentProfile, WhatsAppTemplate
 from core.models import Clinic
 
 
+class MultilineTextField(forms.CharField):
+    """Texto con saltos de línea normalizados a `\\n` ANTES de validar la longitud.
+
+    El navegador manda `\\r\\n` y Django lo contaría como dos caracteres, mientras que el
+    `maxlength` del textarea cuenta uno: con varios saltos el formulario rechazaría un texto
+    que el navegador dejó escribir. También quita los espacios de final de línea y deja como
+    mucho una línea en blanco seguida.
+    """
+
+    def to_python(self, value):
+        value = super().to_python(value)
+        if not value:
+            return value
+        lines = [line.rstrip() for line in value.replace('\r\n', '\n').replace('\r', '\n').split('\n')]
+        return re.sub(r'\n{3,}', '\n\n', '\n'.join(lines)).strip()
+
+
 class AgentProfileForm(forms.ModelForm):
     """Identidad y estilo del agente. Lo edita un administrador de la clínica."""
 
     class Meta:
         model = AgentProfile
+        field_classes = {'welcome_message': MultilineTextField}
         fields = ['agent_name', 'tone', 'address_form', 'emoji_usage', 'welcome_message', 'style_notes']
         widgets = {
             'tone': forms.RadioSelect,

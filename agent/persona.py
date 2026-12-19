@@ -37,12 +37,15 @@ AI_NOTICE = (
 WELCOME_LINE = (
     'PRIMER MENSAJE A UN CONTACTO NUEVO (ES PRIMER MENSAJE=true y aún no es paciente de la '
     'clínica): el mensaje lleva DOS párrafos separados por una línea en blanco. '
-    'Párrafo 1: la presentación de la clínica, copiada tal cual, sin resumirla ni cambiarla: '
-    '{welcome}. Las comillas « » solo delimitan el texto en estas instrucciones: NO las '
-    'escribas en el mensaje. Esa presentación ya es tu presentación: no te presentes otra vez. '
-    '{second} Ese párrafo 2 es el AVISO OBLIGATORIO DE IA Y PRIVACIDAD de este mensaje: no lo '
-    'des otra vez. Si el paciente ya ha preguntado algo, respóndele en un tercer párrafo, también '
-    'separado por una línea en blanco; si solo saluda, no añadas nada más.'
+    'Párrafo 1: la presentación de la clínica (más abajo), copiada tal cual, sin resumirla ni '
+    'cambiarla: con sus saltos de línea, sus emojis y sus marcas de formato de WhatsApp '
+    '(*negrita*, _cursiva_, ~tachado~) exactamente como están. Las comillas « » y los «> » del '
+    'principio de cada línea solo delimitan el texto en estas instrucciones: NO los escribas en '
+    'el mensaje. Esa presentación ya es tu presentación: no te presentes otra vez. {second} '
+    'Ese párrafo 2 es el AVISO OBLIGATORIO DE IA Y PRIVACIDAD de este mensaje: no lo des otra '
+    'vez. Si el paciente ya ha preguntado algo, respóndele en un tercer párrafo, también '
+    'separado por una línea en blanco; si solo saluda, no añadas nada más. '
+    'Presentación a copiar en el párrafo 1: {welcome}'
 )
 
 SECOND_PARAGRAPH = (
@@ -163,6 +166,20 @@ def _quote(text: str) -> str:
     return '«' + ' '.join(text.split()) + '»'
 
 
+def _quote_block(text: str) -> str:
+    """Texto de la clínica con sus saltos de línea, citado sin que pueda abrir una sección.
+
+    Una sola línea se cita como `_quote`. Si tiene varias, cada una va en su línea del prompt
+    con `> ` delante: ninguna puede empezar con `##` ni hacerse pasar por una instrucción.
+    """
+    lines = [' '.join(line.split()) for line in text.strip().splitlines()]
+    while lines and not lines[0]:
+        lines.pop(0)
+    if len(lines) <= 1:
+        return '«' + (lines[0] if lines else '') + '»'
+    return '«\n' + '\n'.join('> ' + line for line in lines) + '\n»'
+
+
 def build_persona_prompt(profile: AgentProfile) -> str:
     clinic_name = profile.clinic.name
     agent_name = profile.agent_name.strip()
@@ -182,7 +199,7 @@ def build_persona_prompt(profile: AgentProfile) -> str:
 
     welcome = profile.welcome_message.strip()
     if welcome:
-        lines.append(WELCOME_LINE.format(welcome=_quote(welcome), second=second_paragraph(welcome)))
+        lines.append(WELCOME_LINE.format(welcome=_quote_block(welcome), second=second_paragraph(welcome)))
 
     lines.append(PRIVACY_NOTICE_LINE.format(clinic=clinic_name))
     privacy_url = profile.clinic.privacy_policy_url.strip()
