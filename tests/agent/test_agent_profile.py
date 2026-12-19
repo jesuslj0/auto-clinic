@@ -362,3 +362,43 @@ class TestAgentSettingsSection:
         clinic_a.refresh_from_db()
         assert clinic_a.whatsapp_phone_number_id == '123456'
         assert clinic_a.whatsapp_token == 'EAAG-secreto'
+
+
+class TestSecondParagraphAdaptsToTheWelcome:
+    """El párrafo 2 solo dice lo que la presentación de la clínica aún no dice."""
+
+    GAENA = (
+        'Hola, soy el asistente automático de Clínica Gaena. Puedo ayudarte a gestionar una cita '
+        'y responder dudas generales, pero no realizo diagnósticos ni valoraciones clínicas.'
+    )
+
+    def test_assistant_already_named_only_adds_ia_saved_and_voice(self):
+        from agent.persona import second_paragraph
+
+        text = second_paragraph(self.GAENA)
+        assert 'que eres una IA, que la conversación se guarda y que las notas de voz se transcriben a texto' in text
+        assert 'asistente IA' not in text
+
+    def test_nothing_said_adds_everything(self):
+        from agent.persona import second_paragraph
+
+        text = second_paragraph('Bienvenido a la clínica.')
+        assert 'que eres un asistente IA, que la conversación se guarda y que las notas' in text
+
+    def test_ia_already_said_is_not_repeated(self):
+        from agent.persona import second_paragraph
+
+        text = second_paragraph('Soy el asistente IA de la clínica y guardo esta conversación.')
+        assert 'eres' not in text and 'se guarda' not in text
+        assert 'las notas de voz se transcriben a texto' in text
+
+    def test_everything_said_means_no_second_paragraph(self):
+        from agent.persona import NO_SECOND_PARAGRAPH, second_paragraph
+
+        full = 'Soy una inteligencia artificial; guardamos los mensajes y transcribimos las notas de voz.'
+        assert second_paragraph(full) == NO_SECOND_PARAGRAPH
+
+    def test_accents_and_case_do_not_matter(self):
+        from agent.persona import second_paragraph
+
+        assert 'eres' not in second_paragraph('SOY UNA INTELIGENCIA ARTIFICIAL')

@@ -8,6 +8,9 @@ Es una función pura (no toca la base de datos) sobre un perfil que puede no
 estar guardado: una clínica sin perfil recibe el tono de siempre.
 """
 
+import re
+import unicodedata
+
 from agent.models import AgentProfile
 
 TONE_LINES = {
@@ -31,26 +34,53 @@ AI_NOTICE = (
     'conversación se guardan y que las notas de voz se transcriben a texto'
 )
 
-# Con presentación de la clínica, el aviso va en una frase aparte y no nombra otra vez la
-# clínica: la presentación ya lo hace.
-AI_NOTICE_AFTER_WELCOME = (
-    'que eres un asistente IA, que los mensajes de la conversación '
-    'se guardan y que las notas de voz se transcriben a texto'
-)
-
 WELCOME_LINE = (
     'PRIMER MENSAJE A UN CONTACTO NUEVO (ES PRIMER MENSAJE=true y aún no es paciente de la '
     'clínica): el mensaje lleva DOS párrafos separados por una línea en blanco. '
     'Párrafo 1: la presentación de la clínica, copiada tal cual, sin resumirla ni cambiarla: '
     '{welcome}. Las comillas « » solo delimitan el texto en estas instrucciones: NO las '
     'escribas en el mensaje. Esa presentación ya es tu presentación: no te presentes otra vez. '
-    'Párrafo 2, en UNA frase corta: ' + AI_NOTICE_AFTER_WELCOME + ' (precisa que es '
-    'IA aunque la presentación ya diga «asistente automático»; no vuelvas '
-    'a nombrar la clínica ni repitas lo que la presentación ya haya dicho). Esa frase es el '
-    'AVISO OBLIGATORIO DE IA Y PRIVACIDAD de este mensaje: no lo des otra vez. Si el paciente '
-    'ya ha preguntado algo, respóndele en un tercer párrafo, también separado por una línea '
-    'en blanco; si solo saluda, no añadas nada más.'
+    '{second} Ese párrafo 2 es el AVISO OBLIGATORIO DE IA Y PRIVACIDAD de este mensaje: no lo '
+    'des otra vez. Si el paciente ya ha preguntado algo, respóndele en un tercer párrafo, también '
+    'separado por una línea en blanco; si solo saluda, no añadas nada más.'
 )
+
+SECOND_PARAGRAPH = (
+    'Párrafo 2, en UNA frase corta: di solo {items} (la presentación ya dice lo demás; no lo '
+    'repitas, no vuelvas a nombrar la clínica ni a decir «asistente» si ya lo dice).'
+)
+NO_SECOND_PARAGRAPH = (
+    'La presentación ya incluye todo el aviso de IA y privacidad: NO añadas ningún párrafo 2 ni '
+    'repitas nada de ello.'
+)
+
+# Qué dice ya la presentación de la clínica (sin tildes ni mayúsculas).
+_MENTIONS_AI = re.compile(r'\b(ia|inteligencia artificial)\b')
+_MENTIONS_ASSISTANT = re.compile(r'asistente|agente|\bbot\b|chatbot|robot|virtual|automatizad')
+_MENTIONS_SAVED = re.compile(r'guard|registr|almacen|grab')
+_MENTIONS_VOICE = re.compile(r'transcri')
+
+
+def _plain(text: str) -> str:
+    decomposed = unicodedata.normalize('NFKD', text.lower())
+    return ''.join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def second_paragraph(welcome: str) -> str:
+    """Instrucción para el párrafo 2: solo lo que la presentación de la clínica aún no dice."""
+    plain = _plain(welcome)
+    items = []
+    if not _MENTIONS_AI.search(plain):
+        items.append('que eres una IA' if _MENTIONS_ASSISTANT.search(plain) else 'que eres un asistente IA')
+    if not _MENTIONS_SAVED.search(plain):
+        items.append('que la conversación se guarda')
+    if not _MENTIONS_VOICE.search(plain):
+        items.append('que las notas de voz se transcriben a texto')
+    if not items:
+        return NO_SECOND_PARAGRAPH
+    joined = items[0] if len(items) == 1 else ', '.join(items[:-1]) + ' y ' + items[-1]
+    return SECOND_PARAGRAPH.format(items=joined)
+
 
 PRIVACY_NOTICE_LINE = (
     'AVISO OBLIGATORIO DE IA Y PRIVACIDAD: solo cuando el contexto diga AVISO IA PENDIENTE=true '
@@ -152,7 +182,7 @@ def build_persona_prompt(profile: AgentProfile) -> str:
 
     welcome = profile.welcome_message.strip()
     if welcome:
-        lines.append(WELCOME_LINE.format(welcome=_quote(welcome), clinic=clinic_name))
+        lines.append(WELCOME_LINE.format(welcome=_quote(welcome), second=second_paragraph(welcome)))
 
     lines.append(PRIVACY_NOTICE_LINE.format(clinic=clinic_name))
     privacy_url = profile.clinic.privacy_policy_url.strip()
