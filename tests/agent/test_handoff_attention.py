@@ -179,7 +179,7 @@ class TestPatientNotice:
 
     def test_urgent_gets_the_112_message_once_and_stays_pending(self, clinic_a, sent):
         session = _pending(clinic_a, 'urgent')
-        self._age(session, 11)
+        self._age(session, 21)
 
         assert send_patient_notices() == 1
         assert send_patient_notices() == 0
@@ -193,16 +193,16 @@ class TestPatientNotice:
 
     def test_nothing_before_the_deadline(self, clinic_a, sent):
         session = _pending(clinic_a, 'urgent')
-        self._age(session, 5)
+        self._age(session, 15)
         assert send_patient_notices() == 0
         sent.assert_not_called()
 
-    def test_requested_human_waits_thirty_minutes_and_needs_nobody_reading(self, clinic_a, sent):
+    def test_requested_human_waits_sixty_minutes_and_needs_nobody_reading(self, clinic_a, sent):
         session = _pending(clinic_a, 'requested_human')
-        self._age(session, 20)
+        self._age(session, 50)
         assert send_patient_notices() == 0
 
-        self._age(session, 31)
+        self._age(session, 61)
         ConversationSession.objects.filter(pk=session.pk).update(unread_count=0)
         assert send_patient_notices() == 0  # alguien ya lo leyó
 
@@ -212,12 +212,12 @@ class TestPatientNotice:
 
     def test_urgent_is_sent_even_if_somebody_read_it(self, clinic_a, sent):
         session = _pending(clinic_a, 'urgent', unread_count=0)
-        self._age(session, 11)
+        self._age(session, 21)
         assert send_patient_notices() == 1
 
     def test_closed_window_sends_nothing(self, clinic_a, sent):
         session = _pending(clinic_a, 'urgent', last_interaction=timezone.now() - timedelta(hours=30))
-        self._age(session, 11)
+        self._age(session, 21)
         assert send_patient_notices() == 0
         sent.assert_not_called()
 
@@ -225,7 +225,7 @@ class TestPatientNotice:
         from agent.services import record_message
 
         session = _pending(clinic_a, 'urgent')
-        self._age(session, 11)
+        self._age(session, 21)
         record_message(clinic=clinic_a, session=session, direction='outbound', sender='staff', body='Ya voy')
 
         assert send_patient_notices() == 0
@@ -235,7 +235,7 @@ class TestPatientNotice:
 
         AgentProfile.objects.create(clinic=clinic_a, address_form='usted')
         session = _pending(clinic_a, 'urgent')
-        self._age(session, 11)
+        self._age(session, 21)
         send_patient_notices()
         assert 'llame al 112' in ChatMessage.objects.get(session=session).body
 
@@ -243,7 +243,7 @@ class TestPatientNotice:
         from agent.whatsapp import WhatsAppError
 
         session = _pending(clinic_a, 'urgent')
-        self._age(session, 11)
+        self._age(session, 21)
         with patch('agent.services.send_text', side_effect=WhatsAppError('caído')):
             assert send_patient_notices() == 1
             assert send_patient_notices() == 0
@@ -251,7 +251,7 @@ class TestPatientNotice:
 
     def test_notice_does_not_count_as_the_ai_notice(self, clinic_a, admin_client, sent):
         session = _pending(clinic_a, 'urgent')
-        self._age(session, 11)
+        self._age(session, 21)
         send_patient_notices()
 
         assert admin_client.get(f'/api/agent/sessions/{session.pk}/').json()['ai_notice_given'] is False

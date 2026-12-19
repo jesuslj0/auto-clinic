@@ -603,7 +603,7 @@ orquestador. El `phone` lo fija n8n con el del remitente real, no el LLM. Reglas
   segundo, «Recordatorio: …» (`send_deferred_reminders`). Si el profesional pedido no está pero hay otro de
   guardia, la escalada a todo el personal cuenta desde que abre cualquiera.
 - **Mensaje fijo al paciente (`PATIENT_NOTICES`, `send_patient_notices`).** Pasado `HANDOFF_PATIENT_MESSAGE_MINUTES`
-  (urgencia 10, petición 30) desde que hay alguien y sin atender, **con la ventana de 24 h abierta**, el sistema le
+  (urgencia 20, petición 60: después de la escalada a todo el personal, que es la primera red) desde que hay alguien y sin atender, **con la ventana de 24 h abierta**, el sistema le
   dice una vez (`handoff_patient_notified_at`): en una urgencia, que sigue avisando al equipo y que si es una
   emergencia llame al 112; en una petición, que su mensaje sigue pendiente y el equipo está avisado. Tú/usted según
   la personalidad; ni servicios, ni importes, ni teléfonos, ni promesas de cuándo. En una petición de persona solo si

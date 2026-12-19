@@ -342,8 +342,8 @@ HANDOFF_ESCALATION_MINUTES = {
 # los que el paciente recibe un mensaje fijo diciendo que su petición sigue pendiente, si la ventana
 # de 24 h sigue abierta. En una petición de persona, solo si nadie ha leído el hilo.
 HANDOFF_PATIENT_MESSAGE_MINUTES = {
-    'urgent': 10,
-    'requested_human': 30,
+    'urgent': 20,
+    'requested_human': 60,
 }
 
 # Web Push (VAPID). Sin claves el push queda desactivado y las notificaciones
