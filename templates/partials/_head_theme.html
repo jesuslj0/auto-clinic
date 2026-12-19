@@ -499,6 +499,8 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
 
         /* El contador de chats sin leer no cabe a la derecha: sube al icono. */
         .sidebar-collapsed .sidebar-badge { @apply absolute right-1 top-1 ml-0 h-4 min-w-4 px-1 text-[10px]; }
+        /* El de «esperando a una persona» baja a la otra esquina para no tapar el de no leídos. */
+        .sidebar-collapsed .sidebar-badge-handoff { @apply bottom-1 top-auto; }
 
         /* El submenú pierde la sangría y la guía, que a solo iconos sobran. */
         .sidebar-collapsed .sidebar-subnav { @apply ml-0 border-transparent pl-0; }

@@ -11,6 +11,18 @@ def chat_unread(request):
     if user is None or not user.is_authenticated or not user.clinic_id:
         return {}
 
-    from agent.realtime import clinic_unread_total
+    from agent.realtime import clinic_chat_counts
 
-    return {'chat_unread_total': SimpleLazyObject(lambda: clinic_unread_total(user.clinic_id))}
+    # Una sola consulta para los dos contadores, y solo si la plantilla pinta alguno.
+    cache = []
+
+    def counts():
+        if not cache:
+            cache.append(clinic_chat_counts(user.clinic_id))
+        return cache[0]
+
+    return {
+        'chat_unread_total': SimpleLazyObject(lambda: counts()[0]),
+        # Peticiones de atención humana sin atender: se enseñan junto a «Chats».
+        'chat_handoff_total': SimpleLazyObject(lambda: counts()[1]),
+    }

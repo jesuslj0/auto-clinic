@@ -37,6 +37,28 @@ def clinic_unread_total(clinic_id) -> int:
     ).count()
 
 
+def clinic_chat_counts(clinic_id) -> tuple[int, int]:
+    """`(chats sin leer, peticiones de atención humana pendientes)` en UNA consulta.
+
+    Es lo que pinta la barra lateral de cada página: dos `COUNT` separados serían una consulta
+    más en todas las pantallas.
+    """
+    from django.db.models import Count, Q
+
+    counts = ConversationSession.objects.filter(clinic_id=clinic_id, is_test=False).aggregate(
+        unread=Count('pk', filter=Q(unread_count__gt=0)),
+        handoff=Count('pk', filter=Q(handoff_requested_at__isnull=False)),
+    )
+    return counts['unread'], counts['handoff']
+
+
+def clinic_handoff_total(clinic_id) -> int:
+    """Conversaciones de la clínica en modo humano esperando a una persona (sin las de prueba)."""
+    return ConversationSession.objects.filter(
+        clinic_id=clinic_id, is_test=False, handoff_requested_at__isnull=False
+    ).count()
+
+
 def _emit(clinic_id, handler, payload):
     group = clinic_group_name(CHATS_STREAM, clinic_id)
 
@@ -45,7 +67,14 @@ def _emit(clinic_id, handler, payload):
         # si en la misma transacción se marcan hilos como leídos, vale lo último.
         send_to_group(
             group,
-            {'type': handler, 'payload': {**payload, 'total_unread': clinic_unread_total(clinic_id)}},
+            {
+                'type': handler,
+                'payload': {
+                    **payload,
+                    'total_unread': clinic_unread_total(clinic_id),
+                    'handoff_pending': clinic_handoff_total(clinic_id),
+                },
+            },
         )
 
     transaction.on_commit(send)

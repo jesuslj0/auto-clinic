@@ -11,6 +11,11 @@
 <div class="flex items-center gap-2">
     {% comment %}Solo desde `sm`: en móvil le quitaba el sitio al título, y la
     cuenta ya está en la pestaña y en cada fila de la lista.{% endcomment %}
+    <span data-chat-handoff title="Primero en la lista: pacientes que piden una persona o parecen una urgencia"
+          class="inline-flex items-center gap-1.5 rounded-full bg-danger-soft px-3 py-1.5 text-sm font-semibold text-danger ring-1 ring-inset ring-danger-line max-sm:!hidden{% if not total_handoff %} hidden{% endif %}">
+        <span class="h-2 w-2 rounded-full bg-danger"></span>
+        <span data-chat-handoff-count>{{ total_handoff }}</span> esperando a una persona
+    </span>
     <span data-chat-unread class="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-3 py-1.5 text-sm font-semibold text-brand-fg max-sm:!hidden{% if not total_unread %} hidden{% endif %}">
         <span class="h-2 w-2 rounded-full bg-brand-500"></span>
         <span data-chat-unread-count>{{ total_unread }}</span> sin leer

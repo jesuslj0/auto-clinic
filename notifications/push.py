@@ -9,6 +9,7 @@ import logging
 from django.conf import settings
 from django.utils import timezone
 
+from notifications.inbox import ESSENTIAL
 from notifications.models import Notification, NotificationPreference, PushSubscription
 
 logger = logging.getLogger(__name__)
@@ -43,7 +44,7 @@ def deliver(notification_ids) -> int:
     notifications = Notification.objects.filter(pk__in=notification_ids, read_at=None, dismissed_at=None)
     for notification in notifications:
         pref = NotificationPreference.objects.filter(user_id=notification.user_id, kind=notification.kind).first()
-        if pref is not None and not pref.push:
+        if pref is not None and not pref.push and notification.kind not in ESSENTIAL:
             continue
         data = json.dumps(build_payload(notification))
         for sub in PushSubscription.objects.filter(user_id=notification.user_id):

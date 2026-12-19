@@ -26,12 +26,12 @@
             <tbody class="divide-y divide-line">
                 {% for row in rows %}
                 <tr>
-                    <td class="px-4 py-3 text-content">{{ row.label }}</td>
+                    <td class="px-4 py-3 text-content">{{ row.label }}{% if row.locked %}<span class="mt-0.5 block text-xs text-content-subtle">Siempre activo: no se puede desactivar.</span>{% endif %}</td>
                     <td class="px-4 py-3 text-center">
-                        <input type="checkbox" name="in_app_{{ row.kind }}" {% if row.in_app %}checked{% endif %} class="h-4 w-4 rounded border-line-strong text-brand-600 focus:ring-brand-500" aria-label="{{ row.label }}: en el panel">
+                        <input type="checkbox" name="in_app_{{ row.kind }}" {% if row.in_app %}checked{% endif %}{% if row.locked %} disabled{% endif %} class="h-4 w-4 rounded border-line-strong text-brand-600 focus:ring-brand-500" aria-label="{{ row.label }}: en el panel">
                     </td>
                     <td class="px-4 py-3 text-center">
-                        <input type="checkbox" name="push_{{ row.kind }}" {% if row.push %}checked{% endif %} class="h-4 w-4 rounded border-line-strong text-brand-600 focus:ring-brand-500" aria-label="{{ row.label }}: push">
+                        <input type="checkbox" name="push_{{ row.kind }}" {% if row.push %}checked{% endif %}{% if row.locked %} disabled{% endif %} class="h-4 w-4 rounded border-line-strong text-brand-600 focus:ring-brand-500" aria-label="{{ row.label }}: push">
                     </td>
                 </tr>
                 {% endfor %}

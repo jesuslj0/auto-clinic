@@ -56,6 +56,7 @@
 
     function dispatch(event) {
         if (typeof event.total_unread === 'number') renderUnread(event.total_unread);
+        if (typeof event.handoff_pending === 'number') renderHandoff(event.handoff_pending);
         subscribers.forEach((fn) => {
             try {
                 fn(event);
@@ -75,6 +76,16 @@
         document.title = total ? `(${label}) ${baseTitle}` : baseTitle;
     }
 
+    // Peticiones de atención humana sin atender: avisos rojos, en la barra lateral y en la bandeja.
+    function renderHandoff(total) {
+        const label = total > 99 ? '99+' : String(total);
+        document.querySelectorAll('[data-chat-handoff]').forEach((badge) => {
+            badge.classList.toggle('hidden', total === 0);
+            const count = badge.querySelector('[data-chat-handoff-count]');
+            if (count) count.textContent = label;
+        });
+    }
+
     // Sin socket no llegan totales: se piden a la cabecera del fragmento de la
     // lista (HEAD, sin cuerpo).
     function refreshUnread() {
@@ -83,6 +94,8 @@
             .then((response) => {
                 const total = parseInt(response.headers.get('X-Total-Unread'), 10);
                 if (response.ok && !Number.isNaN(total)) renderUnread(total);
+                const handoff = parseInt(response.headers.get('X-Total-Handoff'), 10);
+                if (response.ok && !Number.isNaN(handoff)) renderHandoff(handoff);
             })
             .catch(() => {});
     }

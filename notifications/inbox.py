@@ -53,6 +53,11 @@ GROUPED_BODY = '{n} avisos nuevos.'
 #: Categorías que solo ven los administradores de la clínica.
 ADMIN_ONLY = {Kind.TEMPLATE_STATUS, Kind.EXPORT_READY}
 
+#: Categorías que nadie puede silenciar: un paciente que pide una persona o parece una urgencia
+#: no puede quedarse sin aviso porque alguien desactivara la categoría. Se ignoran las
+#: preferencias, tanto del panel como del push.
+ESSENTIAL = {Kind.HANDOFF_REQUESTED}
+
 
 def kind_is_valid(kind) -> bool:
     return kind in Kind.values
@@ -75,6 +80,8 @@ def recipients(clinic, kind, *, exclude_user=None, only_user=None):
         users = users.exclude(pk=getattr(exclude_user, 'pk', exclude_user))
     if only_user is not None:
         users = users.filter(pk=getattr(only_user, 'pk', only_user))
+    if kind in ESSENTIAL:
+        return list(users)
     muted = set(
         NotificationPreference.objects.filter(kind=kind, in_app=False).values_list('user_id', flat=True)
     )

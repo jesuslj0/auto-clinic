@@ -8,7 +8,7 @@ from django.conf import settings
 from django.contrib import messages as django_messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
-from django.db.models import Exists, F, OuterRef, Q
+from django.db.models import Case, Exists, F, IntegerField, OuterRef, Q, When
 from django.http import HttpResponse, JsonResponse, HttpResponseBadRequest, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
@@ -45,7 +45,7 @@ from agent.serializers import (
     PlatformWorkflowErrorSerializer,
     WorkflowErrorSerializer,
 )
-from agent.realtime import broadcast_clinic, broadcast_session, clinic_unread_total
+from agent.realtime import broadcast_clinic, broadcast_session, clinic_handoff_total, clinic_unread_total
 from agent.services import (
     apply_delivery_status,
     get_or_create_session,
@@ -161,7 +161,7 @@ class ConversationSessionViewSet(ExportMixin, viewsets.ModelViewSet):
         answered = ChatMessage.objects.filter(
             session=OuterRef('pk'), sender=ChatMessage.Sender.AGENT,
             direction=ChatMessage.Direction.OUTBOUND, message_type=ChatMessage.MessageType.TEXT,
-        )
+        ).exclude(raw__handoff_notice=True)  # el mensaje fijo de espera no es el aviso de IA
         queryset = queryset.annotate(ai_notice_given=Exists(answered))
         return scope_to_clinic(queryset, self.request.user)
 
@@ -475,9 +475,20 @@ def inbox_sessions(user, *, query='', only_unread=False):
     if only_unread:
         sessions = sessions.filter(unread_count__gt=0)
 
-    # Las conversaciones sin mensajes (creadas por el bot pero aún mudas)
-    # van al final en vez de encabezar la lista.
-    return sessions.order_by(F('last_message_at').desc(nulls_last=True), '-updated_at')
+    # Primero las que esperan a una persona (urgencias antes, y dentro de cada grupo la que lleva
+    # más tiempo esperando): son lo único de la lista que no puede esperar. Las conversaciones
+    # sin mensajes (creadas por el bot pero aún mudas) van al final en vez de encabezar la lista.
+    return sessions.order_by(
+        Case(
+            When(handoff_reason=ConversationSession.HandoffReason.URGENT, handoff_requested_at__isnull=False, then=0),
+            When(handoff_requested_at__isnull=False, then=1),
+            default=2,
+            output_field=IntegerField(),
+        ),
+        F('handoff_requested_at').asc(nulls_last=True),
+        F('last_message_at').desc(nulls_last=True),
+        '-updated_at',
+    )
 
 
 def total_unread(user):
@@ -485,6 +496,13 @@ def total_unread(user):
     if user.clinic_id:
         return clinic_unread_total(user.clinic_id)
     return inbox_sessions(user).filter(unread_count__gt=0).count()
+
+
+def total_handoff(user):
+    """Conversaciones esperando a una persona (modo humano pedido y sin atender), sin filtros."""
+    if user.clinic_id:
+        return clinic_handoff_total(user.clinic_id)
+    return inbox_sessions(user).filter(handoff_requested_at__isnull=False).count()
 
 
 def mark_day_starts(messages, previous=None):
@@ -558,6 +576,7 @@ class ChatInboxView(LoginRequiredMixin, TemplateView):
                 # Se calcula al final, ya descontada la conversación que se
                 # acaba de abrir. Sin filtros: buscar no cambia cuántos hay.
                 'total_unread': total_unread(user),
+                'total_handoff': total_handoff(user),
                 'section': 'chats',
             }
         )
@@ -704,6 +723,7 @@ class ChatSessionListFragmentView(LoginRequiredMixin, View):
         )
         response = HttpResponse(html)
         response['X-Total-Unread'] = str(total_unread(request.user))
+        response['X-Total-Handoff'] = str(total_handoff(request.user))
         response['Cache-Control'] = 'no-store'
         return response
 

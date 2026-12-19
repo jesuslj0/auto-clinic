@@ -245,8 +245,9 @@ class TestEscalation:
         _post(agent, callbacks, reason=reason, **body)
 
     def _age(self, session, minutes):
+        then = timezone.now() - timedelta(minutes=minutes)
         ConversationSession.objects.filter(pk=session.pk).update(
-            handoff_requested_at=timezone.now() - timedelta(minutes=minutes)
+            handoff_requested_at=then, handoff_attend_from=then
         )
 
     def test_urgent_escalates_after_ten_minutes_to_everybody(
@@ -299,7 +300,7 @@ class TestEscalation:
         self._make(agent, django_capture_on_commit_callbacks, 'urgent')
         self._age(session, 60)
 
-        assert _run(django_capture_on_commit_callbacks, task) == 1
+        assert _run(django_capture_on_commit_callbacks, task)['escalated'] == 1
 
 
 class TestPanel:

@@ -280,6 +280,20 @@ def send_staff_message(*, session: ConversationSession, body: str) -> ChatMessag
     `failed` con el motivo, para que en el panel se vea que no llegó en vez de
     aparentar que sí.
     """
+    return _send_free_text(session=session, body=body, sender=ChatMessage.Sender.STAFF)
+
+
+def send_system_text(*, session: ConversationSession, body: str, raw=None) -> ChatMessage:
+    """Como `send_staff_message`, pero lo manda el sistema (sender `agent`), no una persona.
+
+    Un mensaje de `staff` abre la pausa del agente y da por atendida la petición de atención
+    humana; uno automático no puede hacer ninguna de las dos cosas. Es lo que usan los mensajes
+    fijos al paciente (`agent.handoff`). Solo texto libre: exige la ventana de 24 h abierta.
+    """
+    return _send_free_text(session=session, body=body, sender=ChatMessage.Sender.AGENT, raw=raw)
+
+
+def _send_free_text(*, session, body, sender, raw=None) -> ChatMessage:
     body = (body or '').strip()
     if not body:
         raise ValueError('El mensaje no puede estar vacío.')
@@ -300,9 +314,10 @@ def send_staff_message(*, session: ConversationSession, body: str) -> ChatMessag
         clinic=session.clinic,
         session=session,
         direction=ChatMessage.Direction.OUTBOUND,
-        sender=ChatMessage.Sender.STAFF,
+        sender=sender,
         body=body,
         status=ChatMessage.Status.QUEUED,
+        raw=raw,
     )
 
     # La llamada HTTP va fuera de la transacción de `record_message`: mantener

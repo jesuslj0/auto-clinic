@@ -594,8 +594,30 @@ orquestador. El `phone` lo fija n8n con el del remitente real, no el LLM. Reglas
   `escalate_unanswered_handoffs` (Celery beat, cada 5 min) avisa **una vez** a todo el personal. Atender = escribir en
   el hilo (`record_message`, mensaje `staff`) o devolverlo al agente (interruptor del panel o PATCH `agent_paused=false`);
   ambos llaman a `clear_handoff_fields()`, que además marca como leídos los avisos. Abrir el hilo no cuenta.
-- El plazo corre en tiempo real, **sin mirar el horario de la clínica** (pendiente). Tampoco se manda ningún mensaje
-  automático al paciente si nadie atiende (decisión pendiente).
+- **Fuera de horario (`agent/attention.py`).** `next_attention_start()` calcula cuándo atiende alguien (horario
+  semanal de `ProfessionalSchedule` en la zona de la clínica, menos `ProfessionalTimeOff`: vacaciones, festivos,
+  bajas; 14 días de horizonte; sin horarios cargados = «en horario», no se inventa nada). Al pedirla se guardan
+  `handoff_attend_from` (cuándo hay alguien: **el plazo de escalada y el mensaje al paciente cuentan desde ahí**,
+  no desde que entró) y `handoff_remind_at` (cuándo recordárselo a quien debe atenderla: el profesional pedido o
+  todo el personal; vacío si ya está en horario). El aviso del momento sale igualmente; a primera hora llega un
+  segundo, «Recordatorio: …» (`send_deferred_reminders`). Si el profesional pedido no está pero hay otro de
+  guardia, la escalada a todo el personal cuenta desde que abre cualquiera.
+- **Mensaje fijo al paciente (`PATIENT_NOTICES`, `send_patient_notices`).** Pasado `HANDOFF_PATIENT_MESSAGE_MINUTES`
+  (urgencia 10, petición 30) desde que hay alguien y sin atender, **con la ventana de 24 h abierta**, el sistema le
+  dice una vez (`handoff_patient_notified_at`): en una urgencia, que sigue avisando al equipo y que si es una
+  emergencia llame al 112; en una petición, que su mensaje sigue pendiente y el equipo está avisado. Tú/usted según
+  la personalidad; ni servicios, ni importes, ni teléfonos, ni promesas de cuándo. En una petición de persona solo si
+  nadie ha leído el hilo (`unread_count`); la urgencia lo lleva siempre. Va como `sender=agent` con
+  `raw={'handoff_notice': True}` (`services.send_system_text`): uno de `staff` daría la petición por atendida. No cuenta
+  como aviso de IA (`ai_notice_given` lo excluye). Un fallo de envío deja el mensaje `failed` y no se reintenta.
+  Todo lo periódico lo hace `process_pending_handoffs` (la tarea de Celery cada 5 min).
+- **El aviso no se puede silenciar.** `notifications.inbox.ESSENTIAL` (`handoff_requested`) ignora las preferencias
+  del panel y del push, y la pantalla de preferencias la enseña bloqueada. Seguir el hilo pendiente: las peticiones
+  van **arriba de la bandeja** (urgencias primero, la que más espera antes) y el contador rojo «esperando a una
+  persona» está en la barra lateral y en la cabecera de la bandeja (`clinic_handoff_total`, vivo con el socket:
+  los avisos llevan `handoff_pending`).
+- Sigue pendiente: un segundo nivel de escalada y un canal que no sea el panel (WhatsApp al móvil de guardia, o email
+  cuando haya SMTP).
 - Hilos de prueba (`is_test`) no avisan. Tests: `tests/agent/test_handoff.py`.
 - **En n8n (`WA-Inbound-Orchestrator`, no vive en este repo):** (1) tool `pedir_humano` (`toolHttpRequest`, conectada a
   `Agente IA Clinica`): el `phone` lo pone el nodo con el del remitente real; el modelo solo da `reason` y

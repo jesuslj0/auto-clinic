@@ -92,6 +92,9 @@ class ConversationSessionSerializer(ClinicScopedSerializerMixin, serializers.Mod
             'handoff_reason',
             'handoff_requested_at',
             'handoff_escalated_at',
+            'handoff_attend_from',
+            'handoff_remind_at',
+            'handoff_patient_notified_at',
             'handoff_professional',
         )
 

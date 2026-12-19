@@ -161,7 +161,7 @@ class NotificationPreferencesView(NotificationAccessMixin, TemplateView):
     template_name = 'notifications/preferences.html'
 
     def _rows(self):
-        from notifications.inbox import ADMIN_ONLY
+        from notifications.inbox import ADMIN_ONLY, ESSENTIAL
 
         saved = {p.kind: p for p in NotificationPreference.objects.filter(user=self.request.user)}
         is_admin = self.request.user.role == 'admin'
@@ -173,8 +173,10 @@ class NotificationPreferencesView(NotificationAccessMixin, TemplateView):
             rows.append({
                 'kind': value,
                 'label': label,
-                'in_app': pref.in_app if pref else True,
-                'push': pref.push if pref else True,
+                # Las esenciales (un paciente pide una persona) no se pueden silenciar.
+                'locked': value in ESSENTIAL,
+                'in_app': True if value in ESSENTIAL else (pref.in_app if pref else True),
+                'push': True if value in ESSENTIAL else (pref.push if pref else True),
             })
         return rows
 
@@ -191,6 +193,8 @@ class NotificationPreferencesView(NotificationAccessMixin, TemplateView):
 
     def post(self, request):
         for row in self._rows():
+            if row['locked']:
+                continue
             NotificationPreference.objects.update_or_create(
                 user=request.user,
                 kind=row['kind'],

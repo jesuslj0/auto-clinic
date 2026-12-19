@@ -154,6 +154,24 @@ class ConversationSession(models.Model):
         blank=True,
         help_text="Cuándo se avisó a todo el personal por no haberse atendido a tiempo.",
     )
+    handoff_attend_from = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Desde cuándo hay alguien para atender la petición: ahora si entró en horario, "
+                  "o la próxima apertura (`agent.attention`). El plazo de escalada y el mensaje "
+                  "al paciente cuentan desde aquí.",
+    )
+    handoff_remind_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Cuándo recordar la petición a quien debe atenderla, si entró fuera de horario. "
+                  "Se vacía al enviar el recordatorio.",
+    )
+    handoff_patient_notified_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Cuándo se le dijo al paciente, con un mensaje fijo, que su petición sigue pendiente.",
+    )
     handoff_professional = models.ForeignKey(
         'appointments.Professional',
         on_delete=models.SET_NULL,
