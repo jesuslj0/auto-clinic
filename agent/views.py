@@ -8,7 +8,7 @@ from django.conf import settings
 from django.contrib import messages as django_messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
-from django.db.models import F, Q
+from django.db.models import Exists, F, OuterRef, Q
 from django.http import HttpResponse, JsonResponse, HttpResponseBadRequest, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect
 from django.template.loader import render_to_string
@@ -154,6 +154,15 @@ class ConversationSessionViewSet(ExportMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = ConversationSession.objects.select_related('clinic', 'patient')
+        # ¿El agente ya contestó con texto alguna vez en este hilo? n8n lo usa para no repetir
+        # el aviso de IA a un paciente cada vez que reabre la conversación (ver persona.py).
+        # Los recordatorios y avisos son plantillas, así que no cuentan; los mensajes se
+        # borran con la retención, y entonces el aviso vuelve a darse, como estaba pensado.
+        answered = ChatMessage.objects.filter(
+            session=OuterRef('pk'), sender=ChatMessage.Sender.AGENT,
+            direction=ChatMessage.Direction.OUTBOUND, message_type=ChatMessage.MessageType.TEXT,
+        )
+        queryset = queryset.annotate(ai_notice_given=Exists(answered))
         return scope_to_clinic(queryset, self.request.user)
 
     # Campos editables por la API que cambian lo que pinta la bandeja. No está

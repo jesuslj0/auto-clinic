@@ -66,7 +66,7 @@ class TestPersonaPrompt:
     def test_always_discloses_ai_and_recording(self, clinic_a):
         prompt = build_persona_prompt(AgentProfile.for_clinic(clinic_a))
 
-        assert f'asistente de inteligencia artificial de {clinic_a.name}' in prompt
+        assert f'asistente IA de {clinic_a.name}' in prompt
         assert 'los mensajes de la conversación se guardan' in prompt
         assert 'las notas de voz se transcriben' in prompt
 
@@ -90,7 +90,7 @@ class TestPersonaPrompt:
         assert 'Párrafo 1: la presentación de la clínica' in welcome_line
         assert 'copiada tal cual' in welcome_line
         assert '«Somos la clínica de podología del barrio.»' in welcome_line
-        assert welcome_line.index('«Somos') < welcome_line.index('asistente de inteligencia artificial')
+        assert welcome_line.index('«Somos') < welcome_line.index('asistente IA')
         assert 'las notas de voz se transcriben' in welcome_line
         assert 'http' not in welcome_line
         # Dos párrafos separados, sin guillemotes en el mensaje, y el aviso no se da dos veces.
@@ -100,6 +100,9 @@ class TestPersonaPrompt:
         assert 'no lo des otra vez' in welcome_line
         notice_line = next(line for line in prompt.splitlines() if line.startswith('AVISO OBLIGATORIO'))
         assert 'no lo repitas' in notice_line and 'presentación de un contacto nuevo' in notice_line
+        # Al paciente que ya lo conoce no se le repite en cada conversación nueva.
+        assert 'AVISO IA PENDIENTE=true' in notice_line and 'AVISO IA PENDIENTE=false' in notice_line
+        assert 'inteligencia artificial' not in prompt
 
     def test_welcome_with_braces_does_not_break_the_prompt(self, profile_a):
         profile_a.welcome_message = 'Hola {nombre}, somos {clinic}.'
@@ -118,7 +121,7 @@ class TestPersonaPrompt:
 
         prompt = build_persona_prompt(profile_a)
 
-        assert 'asistente de inteligencia artificial' in prompt
+        assert 'asistente IA' in prompt
         assert 'no ha indicado enlace' in prompt
         assert 'http' not in prompt
 

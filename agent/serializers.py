@@ -72,6 +72,8 @@ class PlatformWorkflowErrorSerializer(serializers.ModelSerializer):
 
 class ConversationSessionSerializer(ClinicScopedSerializerMixin, serializers.ModelSerializer):
     patient_name = serializers.CharField(source='patient.__str__', read_only=True)
+    # Anotado por la vista (ver ConversationSessionViewSet.get_queryset); sin anotar, False.
+    ai_notice_given = serializers.BooleanField(read_only=True, default=False)
 
     class Meta:
         model = ConversationSession
