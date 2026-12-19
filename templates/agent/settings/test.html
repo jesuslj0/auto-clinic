@@ -1,4 +1,5 @@
 {% extends 'agent/settings/_layout.html' %}
+{% load static %}
 
 {% block tab_heading %}Prueba tu agente{% endblock %}
 {% block tab_subheading %}Escríbele como lo haría un paciente y comprueba qué contesta antes de abrirlo al público.{% endblock %}
@@ -160,7 +161,7 @@
                                     Foto · Ver
                                 </a>
                             </template>
-                            <p class="whitespace-pre-line" x-show="m.text" x-text="m.text"></p>
+                            <p class="whitespace-pre-line break-words" x-show="m.text" x-html="acWhatsAppFormat(m.text)"></p>
                             <p class="mt-1 flex items-center justify-end gap-1 text-[11px]"
                                :class="m.role === 'user' ? 'text-white/70' : 'text-content-faint'">
                                 {# Mismo icono que el agente en la bandeja de chats (chispas = agente IA). #}
@@ -343,4 +344,8 @@
         </div>
     </aside>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'js/whatsapp_format.js' %}"></script>
 {% endblock %}

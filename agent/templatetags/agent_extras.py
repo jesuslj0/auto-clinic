@@ -59,13 +59,29 @@ def whatsapp_format(value):
     Los saltos de línea los respeta el CSS (`whitespace-pre-line`) y los emojis son texto.
     Solo se enlazan URL http(s); el código no lleva formato dentro.
     """
+    return _render(value, rich=True)
+
+
+@register.filter
+def whatsapp_format_preview(value):
+    """Como `whatsapp_format` para una línea de lista: solo negrita, cursiva y tachado.
+
+    Sin enlaces (la fila de la lista ya es un enlace y no se anidan) ni cajas de código;
+    el código y las URL se quedan como texto, sin formato dentro.
+    """
+    return _render(value, rich=False)
+
+
+def _render(value, rich):
     text = str(value or '')
     out = []
     position = 0
     for match in _TOKEN.finditer(text):
         out.append(_inline(text[position:match.start()]))
         position = match.end()
-        if match.group('block') is not None:
+        if not rich:
+            out.append(str(escape(match.group(0))))
+        elif match.group('block') is not None:
             out.append(
                 '<span class="block whitespace-pre-wrap rounded-md bg-black/20 px-2 py-1 font-mono text-[13px]">'
                 f'{escape(match.group("block").strip(chr(10)))}</span>'

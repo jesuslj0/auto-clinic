@@ -50,3 +50,27 @@ def test_only_http_links_and_quotes_cannot_break_the_attribute():
 
 def test_empty_and_none():
     assert fmt('') == '' and fmt(None) == ''
+
+
+def test_preview_formats_but_never_nests_links_or_code_boxes():
+    from agent.templatetags.agent_extras import whatsapp_format_preview as preview
+
+    assert preview('Hola *Ana* 👋') == 'Hola <strong>Ana</strong> 👋'
+    out = preview('mira https://x.com/a_b_c y `*no*`')
+    assert '<a ' not in out and '<span' not in out and '<em>' not in out
+    assert 'https://x.com/a_b_c' in out and '`*no*`' in out
+    assert '&lt;b&gt;' in preview('<b>')
+
+
+@pytest.mark.django_db
+def test_session_row_shows_the_formatted_preview(client, admin_user, clinic_a):
+    from agent.models import ConversationSession
+
+    ConversationSession.objects.create(
+        clinic=clinic_a, phone='+34600999888', last_message_preview='Gracias *Ana*', last_message_at='2026-12-19T10:00:00Z',
+    )
+    client.force_login(admin_user)
+
+    html = client.get('/chats/lista/').content.decode()
+
+    assert 'Gracias <strong>Ana</strong>' in html

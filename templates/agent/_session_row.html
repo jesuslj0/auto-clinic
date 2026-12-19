@@ -3,7 +3,7 @@ Una conversación en la lista. Recibe `session`, `query`, `only_unread` y
 `active_session_id` (este último puede faltar: fuera del hilo abierto ninguna
 fila va marcada). El enlace conserva los filtros aplicados.
 {% endcomment %}
-{% load patient_extras %}
+{% load patient_extras agent_extras %}
 <a href="{% url 'agent:chat-thread' session.id %}{% if query or only_unread %}?{% if query %}q={{ query|urlencode }}{% endif %}{% if query and only_unread %}&amp;{% endif %}{% if only_unread %}unread=1{% endif %}{% endif %}"
    data-session-id="{{ session.id }}"{% if active_session_id == session.id %} aria-current="true"{% endif %}
    class="flex items-start gap-3 px-4 py-3 transition hover:bg-muted {% if active_session_id == session.id %}bg-brand-soft{% endif %}">
@@ -27,7 +27,7 @@ fila va marcada). El enlace conserva los filtros aplicados.
         </span>
         <span class="mt-0.5 flex items-center justify-between gap-2">
             <span class="truncate text-sm {% if session.unread_count %}font-medium text-content-muted{% else %}text-content-subtle{% endif %}">
-                {{ session.last_message_preview|default:"Sin mensajes todavía" }}
+                {% if session.last_message_preview %}{{ session.last_message_preview|whatsapp_format_preview }}{% else %}Sin mensajes todavía{% endif %}
             </span>
             {% comment %}A la derecha, junto al contador: lila de marca y el mismo
             icono de persona que el conmutador de la cabecera del hilo.{% endcomment %}
