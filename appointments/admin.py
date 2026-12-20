@@ -1,6 +1,12 @@
 from django.contrib import admin
 
-from appointments.models import Appointment, Professional, ProfessionalSchedule, ProfessionalTimeOff
+from appointments.models import (
+    Appointment,
+    ClinicClosure,
+    Professional,
+    ProfessionalSchedule,
+    ProfessionalTimeOff,
+)
 from appointments.services import (
     select_professional_for_appointment,
     validate_professional_for_appointment,
@@ -33,6 +39,14 @@ class ProfessionalTimeOffAdmin(admin.ModelAdmin):
     list_display = ('professional', 'starts_at', 'ends_at', 'reason', 'note')
     list_filter = ('reason', 'professional__clinic')
     search_fields = ('professional__user__first_name', 'professional__user__last_name', 'note')
+    ordering = ('-starts_at',)
+
+
+@admin.register(ClinicClosure)
+class ClinicClosureAdmin(admin.ModelAdmin):
+    list_display = ('clinic', 'starts_at', 'ends_at', 'reason', 'note')
+    list_filter = ('reason', 'clinic')
+    search_fields = ('clinic__name', 'note')
     ordering = ('-starts_at',)
 
 

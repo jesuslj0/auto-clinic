@@ -16,6 +16,7 @@ from appointments.models import (
     LIVE_STATUSES,
     Appointment,
     AppointmentStatusHistory,
+    ClinicClosure,
     Professional,
     ProfessionalSchedule,
     ProfessionalTimeOff,
@@ -48,6 +49,7 @@ __all__ = [
     'update_appointment',
     'get_professional_availability',
     'get_clinic_available_slots',
+    'live_appointments_between',
 ]
 
 
@@ -135,6 +137,19 @@ def _has_time_off(professional, scheduled_at, end_at) -> bool:
     ).exists()
 
 
+def _closure_overlapping(clinic, scheduled_at, end_at):
+    """El cierre de la clínica que pisa ese tramo, o None.
+
+    Devuelve el cierre y no un booleano para que el mensaje pueda decir por qué
+    («Festivo»): a quien intenta dar una cita a mano le sirve más que un «no».
+    """
+    return ClinicClosure.objects.filter(
+        clinic=clinic,
+        starts_at__lt=end_at,
+        ends_at__gt=scheduled_at,
+    ).first()
+
+
 DAY_NAMES = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
 
 
@@ -155,8 +170,10 @@ def ineligibility_reason(
       4. Acepta reservas online (`accepts_online_booking`) — SOLO si
          `require_online_booking`.
       5. Su horario cubre el tramo entero de la cita.
-      6. No tiene una ausencia (`ProfessionalTimeOff`) que la pise.
-      7. No tiene ya una cita solapada en un estado bloqueante
+      6. La clínica no está cerrada (`ClinicClosure`) en ese tramo. Cierra a todos
+         por igual, también al staff: es la clínica la que no abre, no una vía.
+      7. No tiene una ausencia (`ProfessionalTimeOff`) que la pise.
+      8. No tiene ya una cita solapada en un estado bloqueante
          (`BLOCKING_STATUSES`, vía `find_overlap()`), contando su `buffer_minutes`.
 
     `require_online_booking` lo fija QUIEN LLAMA, según de dónde venga la cita, y
@@ -210,6 +227,10 @@ def ineligibility_reason(
     if not cabe:
         rangos = ', '.join(f'{t.start_time:%H:%M}–{t.end_time:%H:%M}' for t in tramos)
         return f'La cita debe estar dentro del horario del profesional ({rangos}).'
+
+    cierre = _closure_overlapping(clinic, scheduled_at, end_at)
+    if cierre is not None:
+        return f'La clínica está cerrada a esa hora ({cierre.get_reason_display()}).'
 
     if _has_time_off(professional, scheduled_at, end_at):
         return 'El profesional no está disponible a esa hora.'
@@ -1299,6 +1320,51 @@ def _time_off_intervals(professional, day_start: datetime, day_end: datetime) ->
     return [(time_off.starts_at, time_off.ends_at) for time_off in ausencias]
 
 
+def _closure_intervals(clinic, day_start: datetime, day_end: datetime) -> list:
+    """Tramos en los que la clínica entera está cerrada y que tocan [day_start, day_end)."""
+    cierres = ClinicClosure.objects.filter(
+        clinic=clinic,
+        starts_at__lt=day_end,
+        ends_at__gt=day_start,
+    )
+    return [(cierre.starts_at, cierre.ends_at) for cierre in cierres]
+
+
+def live_appointments_between(clinic, starts_at: datetime, ends_at: datetime):
+    """Citas de la clínica que ocupan agenda (`BLOCKING_STATUSES`) y pisan [starts_at, ends_at).
+
+    La usa la pantalla de cierres para avisar de las citas que ya había dentro de un
+    cierre. Solo lee: crear un cierre no cancela ni mueve ninguna cita.
+    """
+    return Appointment.objects.filter(
+        clinic=clinic,
+        status__in=BLOCKING_STATUSES,
+        scheduled_at__lt=ends_at,
+    ).filter(
+        Q(end_at__gt=starts_at) | Q(end_at__isnull=True, scheduled_at__gte=starts_at)
+    )
+
+
+def _subtract_intervals(windows: list, cuts: list) -> list:
+    """Quita de cada tramo lo que pisan los `cuts`; un corte en medio parte el tramo en dos."""
+    result = []
+    for start, end in windows:
+        pieces = [(start, end)]
+        for cut_start, cut_end in cuts:
+            remaining = []
+            for piece_start, piece_end in pieces:
+                if cut_end <= piece_start or cut_start >= piece_end:
+                    remaining.append((piece_start, piece_end))
+                    continue
+                if cut_start > piece_start:
+                    remaining.append((piece_start, cut_start))
+                if cut_end < piece_end:
+                    remaining.append((cut_end, piece_end))
+            pieces = remaining
+        result.extend(pieces)
+    return result
+
+
 def get_professional_availability(
     professional,
     target_date: date_cls,
@@ -1315,8 +1381,8 @@ def get_professional_availability(
 
     Se descartan los huecos que se solapan con una cita CONFIRMADA (más el
     `buffer_minutes` del profesional), los que caen dentro de un
-    `ProfessionalTimeOff`, y los que no caben enteros dentro de su tramo. Las
-    citas 'pending' NO bloquean: ver `BLOCKING_STATUSES`.
+    `ProfessionalTimeOff` o de un `ClinicClosure`, y los que no caben enteros
+    dentro de su tramo. Las citas 'pending' NO bloquean: ver `BLOCKING_STATUSES`.
     """
     if not professional.is_active:
         return ProfessionalAvailability(works_this_day=False, slots=[])
@@ -1352,6 +1418,7 @@ def get_professional_availability(
 
     blocked = _busy_intervals(appointments, buffer_minutes=professional.buffer_minutes)
     blocked += _time_off_intervals(professional, day_start, day_end)
+    blocked += _closure_intervals(professional.clinic, day_start, day_end)
 
     slots = _generate_slots(
         windows,
@@ -1385,6 +1452,11 @@ def get_clinic_available_slots(
 
     Una cita bloquea el hueco para toda la clínica (comportamiento previo, este
     endpoint no razona por profesional).
+
+    Un `ClinicClosure` quita el hueco para todos. Una `ProfessionalTimeOff` solo
+    quita las horas de ESA persona de la unión: si otro profesional trabaja a esa
+    hora, el hueco sigue ahí. Antes las ausencias no se restaban aquí y el
+    endpoint ofrecía horas que `create_appointment` rechazaba después.
     """
     tz = ZoneInfo(clinic.timezone)
     lower = _local_datetime(target_date, start_hour, tz)
@@ -1400,9 +1472,29 @@ def get_clinic_available_slots(
     )
 
     if schedules:
-        windows = _clamp_windows(
-            _merge_windows(_schedule_windows(schedules, target_date, tz)), lower, upper
-        )
+        by_professional = {}
+        for schedule in schedules:
+            by_professional.setdefault(schedule.professional_id, []).append(schedule)
+
+        absences = {}
+        day_start = _local_datetime(target_date, 0, tz)
+        day_end = _local_datetime(target_date, 24, tz)
+        for absence in ProfessionalTimeOff.objects.filter(
+            professional_id__in=list(by_professional),
+            starts_at__lt=day_end,
+            ends_at__gt=day_start,
+        ):
+            absences.setdefault(absence.professional_id, []).append(
+                (absence.starts_at, absence.ends_at)
+            )
+
+        # Cada profesional ofrece su horario menos sus ausencias; la clínica ofrece
+        # la unión de lo que ofrecen todos.
+        windows = []
+        for professional_id, own in by_professional.items():
+            own_windows = _merge_windows(_schedule_windows(own, target_date, tz))
+            windows += _subtract_intervals(own_windows, absences.get(professional_id, []))
+        windows = _clamp_windows(_merge_windows(windows), lower, upper)
     else:
         windows = [(lower, upper)]
 
@@ -1416,9 +1508,12 @@ def get_clinic_available_slots(
         status__in=BLOCKING_STATUSES,
     ).select_related('service', 'professional')
 
+    blocked = _busy_intervals(appointments)
+    blocked += _closure_intervals(clinic, windows[0][0], windows[-1][1])
+
     return _generate_slots(
         windows,
-        _busy_intervals(appointments),
+        blocked,
         duration=timedelta(minutes=duration_minutes),
         step=timedelta(minutes=duration_minutes),
         not_before=booking_cutoff(clinic),

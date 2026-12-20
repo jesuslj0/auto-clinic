@@ -37,6 +37,7 @@ from agent.models import (
 from appointments.models import (
     Appointment,
     AppointmentStatusHistory,
+    ClinicClosure,
     Professional,
     ProfessionalSchedule,
     ProfessionalTimeOff,
@@ -776,6 +777,13 @@ ENTITIES: tuple[Entity, ...] = (
         model=ProfessionalTimeOff,
         fields=('id', 'professional_id', 'starts_at', 'ends_at', 'reason', 'note'),
         queryset=_professional_time_off,
+        scopes=(CLINIC,),
+    ),
+    Entity(
+        name='clinic_closures',
+        model=ClinicClosure,
+        fields=('id', 'clinic_id', 'starts_at', 'ends_at', 'reason', 'note'),
+        queryset=lambda scope: ClinicClosure.objects.filter(clinic_id=scope.clinic.pk),
         scopes=(CLINIC,),
     ),
     Entity(

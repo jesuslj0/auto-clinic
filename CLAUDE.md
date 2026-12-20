@@ -369,7 +369,7 @@ Panel map (namespace in brackets):
 | Prefix | Routes |
 |---|---|
 | `/` (`core`) | `buscar/`, `login/` (+ `login/verificacion/`, `login/verificacion/configurar/`: 2FA, no session yet), `logout/`, `cuenta/` (datos de acceso + datos profesionales en una pestaña y un formulario; `perfil/` redirige, `horario/`, `contrasena/`, `seguridad/` + `activar/`, `codigos/`, `cambiar-dispositivo/`, `desactivar/`, `restablecer/<user_id>/`), `clinica/` (`editar/`, `integraciones/` → redirect to `/agente/`), `panel/citas/<uuid>/` (`gestionar/`, `accion/`, `resumen/`) |
-| `/citas/` (`appointments`) | `crear/`, `listado/`, `<uuid>/editar/`, `<uuid>/procedimiento/`, `<uuid>/visita/`, `mi-perfil/` (redirect) |
+| `/citas/` (`appointments`) | `crear/`, `listado/`, `cierres/` (+ `<id>/eliminar/`; admins), `<uuid>/editar/`, `<uuid>/procedimiento/`, `<uuid>/visita/`, `mi-perfil/` (redirect) |
 | `/profesionales/` (`professionals`) | `crear/`, `<pk>/editar/` — top-level, views live in `appointments` (`appointments/professional_urls.py`) |
 | `/pacientes/` (`patients`) | `crear/`, `<id>/` + tabs `historia/` (+ `episodios/…`, `visitas/…` incl. `visitas/nueva/`, `notas/…`), `documentos/` (anamnesis + consentimientos in one tab; the old `anamnesis/` and `consentimientos/` routes return the same tab), `alertas/` (+ `nueva/`, `<id>/editar|desactivar|reactivar/`), `lesiones/`, `consentimientos/firmar/`, `enviar-ficha/`, `enlaces-ficha/<id>/anular/`, `procedimientos/`, `editar/`, `foto/` |
 | `/servicios/` (`services`) | `crear/`, `<pk>/editar/`, `<pk>/eliminar/` |
@@ -890,7 +890,7 @@ Staff and admins, live appointments only (`pending`/`confirmed`/`rescheduled`); 
 reagendar» on the manage page. Everything goes through `services.update_appointment()`:
 
 - Edits service, professional, date/time and notes; **never the patient** (it hangs clinical history).
-  Same eligibility as creation (schedule, time off, overlap, service offered), no minimum notice (that
+  Same eligibility as creation (schedule, clinic closure, time off, overlap, service offered), no minimum notice (that
   is an online-booking rule). The row is re-read under lock, so an appointment the patient cancelled
   while the form was open is refused, not overwritten.
 - **Keeps the status — it does NOT set `rescheduled`.** That mark tells the clinic what the *agent*
@@ -926,6 +926,41 @@ huecos (`_generate_slots(not_before=…)`, tanto el del profesional como el de l
 clínica), `create_appointment()` y `validate_appointment_update()` (solo si la hora
 realmente se mueve, así que confirmar/cancelar una cita cercana no se bloquea). El
 error es `BookingTooSoon` (`booking_too_soon`, 400).
+
+### Cierres de la clínica (`appointments.ClinicClosure`)
+
+Un **cierre** dice que **nadie** atiende (festivo, puente, vacaciones, reunión de equipo, obras); una **ausencia**
+(`ProfessionalTimeOff`, «Mi cuenta → Horario») dice que falta **una persona** y el resto sigue. Son cosas distintas y
+conviven: no copies un cierre como una ausencia por profesional (el que se dé de alta mañana no la heredaría y habría que
+deshacerlas una a una). Reglas:
+
+- **Instantes UTC, como la ausencia**, para cubrir «el 24 entero» y «el martes de 14 a 15». Quien lo teclea habla en hora de
+  la clínica; la conversión vive en `ClinicClosureForm` (fecha «Desde», «Hasta» opcional y, si hace falta, horas). **Con horas
+  el cierre es de un solo día**: «del 5 al 7 de 14:00 a 15:00» es ambiguo y se rechaza en vez de adivinar. Tope de un año;
+  no se admiten periodos ya pasados.
+- **Bloquea al agente y al panel por igual.** Vive en `services.ineligibility_reason` (fuente única de elegibilidad, paso 6),
+  así que lo respetan el alta, la edición, el PATCH de la API, el admin y la auto-asignación. El staff tampoco puede saltárselo:
+  no es una vía, es la clínica la que no abre. Para encajar a alguien hay que quitar el cierre. El motor de huecos
+  (`get_professional_availability`, `get_clinic_available_slots`) tampoco lo ofrece. **El contrato con n8n no cambia**
+  (`works_this_day`/`available_slots`): un día cerrado sale como un día sin huecos, igual que con una ausencia; decirle al agente
+  «está cerrado por festivo» pide tocar su prompt en n8n.
+- **`get_clinic_available_slots` ahora resta también las ausencias**, por profesional (la clínica ofrece la unión de lo que
+  ofrece cada uno): antes ofrecía horas que `create_appointment` rechazaba después.
+- **No toca citas.** Crear un cierre no cancela ni mueve las que ya había dentro: la pantalla las cuenta junto a cada cierre
+  (`live_appointments_between`) y la clínica decide qué hacer con cada paciente.
+- **Pantalla** `appointments:closures` (`/citas/cierres/`, solo administradores, botón «Cerrar fechas» en la agenda): lista,
+  alta y baja de una vez; sin edición (se quita y se vuelve a crear). El de otra clínica es 404. Auditado en `ChangeLog` (el
+  borrado va con `instance.delete()`, nunca `queryset.delete()`). Va en la exportación de datos (`clinic_closures`).
+- **Agenda:** el cierre se pinta rayado en ámbar («Cerrado · Festivo») y esas casillas no son pulsables; si es de día entero,
+  también en la cabecera de la columna, que se mantiene visible. La **ausencia propia** se pinta en gris («Ausencia») en la
+  agenda personal. **Nunca el motivo ni la nota de una ausencia**: «Baja» o «Cita médica» son datos de un compañero y la agenda
+  la ve todo el personal. Las ausencias ajenas no se pintan; la vista de clínica entera casi no se alcanza (una señal da un
+  perfil de profesional a todo usuario con rol y clínica, así que cada cual ve la suya).
+- El panel de control (`dashboard.week_occupancy`) descuenta los cierres de las horas ofrecidas, sin contar dos veces lo que
+  tape a la vez una ausencia y un cierre.
+- **Pendiente** (decidido el 2026-12-20, falta que Elena lo confirme): ampliar el horario **un solo día**. Empezaría solo para
+  citas a mano (el motor de huecos no lo leería, así que el agente nunca lo ofrece), con un modelo por fecha que
+  `ineligibility_reason` mire únicamente cuando `require_online_booking=False`. Abrirlo al agente después es que el motor lo lea.
 
 ### Citas sin ficha de paciente
 

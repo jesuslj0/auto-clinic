@@ -8,6 +8,8 @@ from appointments.views import (
     AppointmentProcedureCreateView,
     AppointmentUpdateView,
     AppointmentVisitOpenView,
+    ClinicClosureDeleteView,
+    ClinicClosuresView,
 )
 
 app_name = 'appointments'
@@ -16,6 +18,10 @@ urlpatterns = [
     path('', AppointmentCalendarView.as_view(), name='calendar'),
     path('crear/', AppointmentCreateView.as_view(), name='create'),
     path('listado/', AppointmentListView.as_view(), name='list'),
+    # Cierres de la clínica (festivos, vacaciones, reuniones): solo administradores.
+    # Cuelgan de la agenda porque es donde se ven y desde donde se llega.
+    path('cierres/', ClinicClosuresView.as_view(), name='closures'),
+    path('cierres/<int:pk>/eliminar/', ClinicClosureDeleteView.as_view(), name='closure-delete'),
     # Modificar o reagendar una cita viva. Cuelga del id de la cita, como sus otras
     # acciones; si la hora se mueve y la cita está confirmada, avisa al paciente.
     path('<uuid:appointment_id>/editar/', AppointmentUpdateView.as_view(), name='update'),

@@ -1,5 +1,6 @@
 import uuid
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -246,6 +247,86 @@ class ProfessionalTimeOff(models.Model):
         super().clean()
         if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
             raise ValidationError({'ends_at': 'La fecha de fin debe ser posterior a la de inicio.'})
+
+
+class ClinicClosure(models.Model):
+    """La clínica entera no atiende: un festivo, unas vacaciones, una reunión de equipo.
+
+    Es lo que `ProfessionalTimeOff` no es. La ausencia dice que *una persona* no está
+    y el resto sigue atendiendo; el cierre dice que **nadie** atiende. Se guarda una
+    sola vez por clínica, no una por profesional, así que quien se dé de alta mañana
+    también queda cubierto y se deshace de una vez.
+
+    Como la ausencia, son instantes concretos (`DateTimeField`, UTC), de modo que
+    sirve igual para «el 24 de diciembre» (de las 00:00 de ese día a las 00:00 del
+    siguiente, hora de la clínica) que para «el martes de 14 a 15, reunión de
+    equipo». Quien lo teclea habla en hora local; la conversión vive en
+    `ClinicClosureForm`.
+
+    Bloquea por igual al agente y al panel (ver `services.ineligibility_reason`): es
+    la clínica la que está cerrada, no una vía de entrada. Para encajar a alguien
+    igualmente hay que quitar el cierre.
+    """
+
+    # Solo es una etiqueta para quien lee la agenda: todos los motivos cierran igual.
+    # `other` va el último a propósito. Las claves caben en `max_length=20`.
+    class Reason(models.TextChoices):
+        HOLIDAY = 'holiday', 'Festivo'
+        VACATION = 'vacation', 'Vacaciones'
+        TEAM_MEETING = 'team_meeting', 'Reunión de equipo'
+        WORKS = 'works', 'Obras o reformas'
+        OTHER = 'other', 'Otro'
+
+    clinic = models.ForeignKey(Clinic, on_delete=models.CASCADE, related_name='closures')
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    reason = models.CharField(max_length=20, choices=Reason.choices, default=Reason.OTHER)
+    note = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        db_table = 'clinic_closures'
+        ordering = ['starts_at']
+        verbose_name = 'cierre de la clínica'
+        verbose_name_plural = 'cierres de la clínica'
+        indexes = [
+            # Nombre explícito: así la migración escrita a mano y el modelo no pueden
+            # discrepar en el que Django calcularía solo.
+            models.Index(fields=['clinic', 'starts_at', 'ends_at'], name='clinic_closure_span_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.clinic_id} — {self.get_reason_display()} {self.span_label()}'
+
+    def clean(self):
+        super().clean()
+        if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
+            raise ValidationError({'ends_at': 'La fecha de fin debe ser posterior a la de inicio.'})
+
+    def local_bounds(self, tz=None):
+        """Inicio y fin en hora de la clínica (los guarda en UTC)."""
+        tz = tz or ZoneInfo(self.clinic.timezone)
+        return self.starts_at.astimezone(tz), self.ends_at.astimezone(tz)
+
+    def covers_whole_days(self, tz=None) -> bool:
+        """¿Va de medianoche a medianoche (hora local)? Es lo que significa «cerrado todo el día»."""
+        start, end = self.local_bounds(tz)
+        return (start.hour, start.minute) == (0, 0) and (end.hour, end.minute) == (0, 0)
+
+    def span_label(self, tz=None) -> str:
+        """El tramo en hora local, tal y como se lee en la lista de cierres.
+
+        «24/12/2026 · todo el día», «05/08/2026 – 20/08/2026», «24/12/2026 · 14:00–15:00».
+        """
+        start, end = self.local_bounds(tz)
+        if self.covers_whole_days(tz):
+            # El fin es la medianoche del día siguiente al último día cerrado.
+            last = (end - timedelta(days=1)).date()
+            if last <= start.date():
+                return f'{start:%d/%m/%Y} · todo el día'
+            return f'{start:%d/%m/%Y} – {last:%d/%m/%Y}'
+        if start.date() == end.date():
+            return f'{start:%d/%m/%Y} · {start:%H:%M}–{end:%H:%M}'
+        return f'{start:%d/%m/%Y %H:%M} – {end:%d/%m/%Y %H:%M}'
 
 
 class Appointment(models.Model):

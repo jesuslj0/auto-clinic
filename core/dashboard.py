@@ -23,6 +23,7 @@ from django.utils import timezone
 from agent.models import ChatMessage, ConversationSession, WorkflowError
 from appointments.models import (
     Appointment,
+    ClinicClosure,
     Professional,
     ProfessionalSchedule,
     ProfessionalTimeOff,
@@ -521,13 +522,33 @@ def upcoming_days(appointments, today: date, days: int = 7) -> dict:
     return {'series': series, 'total': sum(counts.values()), 'peak': peak}
 
 
+def _covered_minutes(start: datetime, end: datetime, cuts: list) -> float:
+    """Minutos de [start, end) cubiertos por los `cuts` (pares de instantes), contando una vez lo solapado.
+
+    Una ausencia y un cierre de la clínica pueden caer sobre las mismas horas: restar
+    cada uno por separado descontaría esas horas dos veces.
+    """
+    spans = sorted(
+        (max(cut_start, start), min(cut_end, end))
+        for cut_start, cut_end in cuts
+        if cut_start < end and cut_end > start
+    )
+    merged: list[list] = []
+    for span_start, span_end in spans:
+        if merged and span_start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], span_end)
+        else:
+            merged.append([span_start, span_end])
+    return sum((span_end - span_start).total_seconds() for span_start, span_end in merged) / 60
+
+
 def week_occupancy(professionals, appointments, today: date) -> dict:
     """Horas reservadas frente a horas ofrecidas esta semana, por profesional.
 
     «Ofrecidas» son los tramos activos del horario semanal menos las ausencias
-    (`ProfessionalTimeOff`) que los pisan; «reservadas», la duración de las citas
-    que ocupan agenda. Es una lectura de capacidad, no una promesa: no contempla
-    festivos ni huecos entre citas.
+    (`ProfessionalTimeOff`) y los cierres de la clínica (`ClinicClosure`) que los
+    pisan; «reservadas», la duración de las citas que ocupan agenda. Es una lectura
+    de capacidad, no una promesa: no contempla huecos entre citas.
     """
     start, end = week_bounds(today)
     range_start, range_end = _day_range(start, end)
@@ -542,6 +563,13 @@ def week_occupancy(professionals, appointments, today: date) -> dict:
         professional_id__in=ids, starts_at__lt=range_end, ends_at__gt=range_start
     ):
         time_off.setdefault(absence.professional_id, []).append(absence)
+    # Un cierre es de la clínica, no de una persona: se reparte entre sus profesionales.
+    closures: dict[str, list] = {}
+    for closure in ClinicClosure.objects.filter(
+        clinic_id__in={professional.clinic_id for professional in professionals},
+        starts_at__lt=range_end, ends_at__gt=range_start,
+    ):
+        closures.setdefault(closure.clinic_id, []).append(closure)
 
     booked: dict[int, float] = {}
     day_offered = [0.0] * 7
@@ -567,9 +595,12 @@ def week_occupancy(professionals, appointments, today: date) -> dict:
             block_start = timezone.make_aware(datetime.combine(day, block.start_time), tz)
             block_end = timezone.make_aware(datetime.combine(day, block.end_time), tz)
             minutes = max((block_end - block_start).total_seconds() / 60, 0)
-            for absence in time_off.get(professional.pk, []):
-                overlap = min(block_end, absence.ends_at) - max(block_start, absence.starts_at)
-                minutes -= max(overlap.total_seconds() / 60, 0)
+            cuts = [(absence.starts_at, absence.ends_at) for absence in time_off.get(professional.pk, [])]
+            cuts += [
+                (closure.starts_at, closure.ends_at)
+                for closure in closures.get(professional.clinic_id, [])
+            ]
+            minutes -= _covered_minutes(block_start, block_end, cuts)
             offered += max(minutes, 0)
             day_offered[block.day_of_week] += max(minutes, 0)
         done = booked.get(professional.pk, 0.0)

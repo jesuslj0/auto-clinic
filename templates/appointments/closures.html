@@ -1,0 +1,159 @@
+{% extends 'base.html' %}
+
+{% block title %}Cierres de la clínica · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
+{% block page_heading %}Cierres de la clínica{% endblock %}
+
+{% block content %}
+{% comment %}
+Cierres de la clínica entera: festivos, vacaciones, una reunión de equipo. Mientras
+dura un cierre nadie puede reservar —ni el agente por WhatsApp ni el panel— y la
+agenda lo pinta rayado. NO es lo mismo que una ausencia: aquella es de una persona
+(Mi cuenta → Horario) y los demás siguen atendiendo.
+
+Un cierre no cancela ni mueve citas. Si ya había alguna dentro, aquí se avisa de
+cuántas son y la clínica decide qué hacer con cada paciente.
+{% endcomment %}
+<div class="grid gap-6 lg:grid-cols-5 lg:items-start">
+
+    {# ── Formulario ── #}
+    <section class="rounded-3xl bg-surface shadow-soft ring-1 ring-line lg:col-span-2" aria-labelledby="nuevo-cierre">
+        <div class="border-b border-line px-5 py-5 sm:px-6">
+            <h2 id="nuevo-cierre" class="text-lg font-semibold text-content">Cerrar fechas u horas</h2>
+            <p class="mt-1 text-sm text-content-subtle">
+                La clínica no admitirá citas en ese tramo. Para que falte solo una persona, usa
+                su ausencia en <a href="{% url 'core:account-schedule' %}" class="font-medium text-brand-fg underline">Mi cuenta → Horario</a>.
+            </p>
+        </div>
+
+        <form method="post" novalidate class="space-y-5 px-5 py-6 sm:px-6">
+            {% csrf_token %}
+
+            {% if form.non_field_errors %}
+            <div class="rounded-xl bg-danger-soft px-4 py-3 ring-1 ring-danger-line">
+                {% for error in form.non_field_errors %}<p class="text-sm text-danger">{{ error }}</p>{% endfor %}
+            </div>
+            {% endif %}
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                <div>
+                    <label for="{{ form.start_date.id_for_label }}" class="mb-1.5 block text-sm font-medium text-content-muted">Desde</label>
+                    {{ form.start_date }}
+                    {% if form.start_date.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.start_date.errors|join:", " }}</p>{% endif %}
+                </div>
+                <div>
+                    <label for="{{ form.end_date.id_for_label }}" class="mb-1.5 block text-sm font-medium text-content-muted">
+                        Hasta <span class="font-normal text-content-faint">(opcional)</span>
+                    </label>
+                    {{ form.end_date }}
+                    {% if form.end_date.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.end_date.errors|join:", " }}</p>{% endif %}
+                </div>
+            </div>
+            <p class="-mt-2 text-xs text-content-faint">Sin «Hasta», se cierra solo ese día. Con «Hasta», se cierran todos los días hasta esa fecha incluida.</p>
+
+            <div class="rounded-2xl border border-line bg-muted/60 p-4">
+                <p class="text-sm font-medium text-content-muted">Solo unas horas <span class="font-normal text-content-faint">(opcional)</span></p>
+                <div class="mt-3 grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label for="{{ form.start_time.id_for_label }}" class="mb-1.5 block text-xs font-medium text-content-subtle">De</label>
+                        {{ form.start_time }}
+                        {% if form.start_time.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.start_time.errors|join:", " }}</p>{% endif %}
+                    </div>
+                    <div>
+                        <label for="{{ form.end_time.id_for_label }}" class="mb-1.5 block text-xs font-medium text-content-subtle">A</label>
+                        {{ form.end_time }}
+                        {% if form.end_time.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.end_time.errors|join:", " }}</p>{% endif %}
+                    </div>
+                </div>
+                <p class="mt-3 text-xs text-content-faint">Déjalas en blanco para cerrar el día entero. Con horas, el cierre es de un solo día.</p>
+            </div>
+
+            <div>
+                <label for="{{ form.reason.id_for_label }}" class="mb-1.5 block text-sm font-medium text-content-muted">Motivo</label>
+                {{ form.reason }}
+                {% if form.reason.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.reason.errors|join:", " }}</p>{% endif %}
+            </div>
+
+            <div>
+                <label for="{{ form.note.id_for_label }}" class="mb-1.5 block text-sm font-medium text-content-muted">
+                    Nota <span class="font-normal text-content-faint">(opcional)</span>
+                </label>
+                {{ form.note }}
+                {% if form.note.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.note.errors|join:", " }}</p>{% endif %}
+            </div>
+
+            <div class="flex items-center justify-between gap-3 pt-1">
+                <a href="{% url 'appointments:calendar' %}" class="btn-secondary">Volver a la agenda</a>
+                <button type="submit" class="btn-primary">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                    </svg>
+                    Cerrar
+                </button>
+            </div>
+        </form>
+    </section>
+
+    {# ── Lista ── #}
+    <div class="space-y-6 lg:col-span-3">
+        <section class="rounded-3xl bg-surface shadow-soft ring-1 ring-line" aria-labelledby="cierres-proximos">
+            <div class="border-b border-line px-5 py-5 sm:px-6">
+                <h2 id="cierres-proximos" class="text-lg font-semibold text-content">Próximos cierres</h2>
+            </div>
+
+            {% if upcoming %}
+            <ul class="divide-y divide-line">
+                {% for closure in upcoming %}
+                <li class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+                    <div class="min-w-0 space-y-1.5">
+                        <p class="text-sm font-semibold text-content">{{ closure.label }}</p>
+                        <p class="text-sm text-content-subtle">
+                            <span class="inline-flex items-center rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning ring-1 ring-warning-line">{{ closure.get_reason_display }}</span>
+                            {% if closure.note %}<span class="ml-1.5">{{ closure.note }}</span>{% endif %}
+                        </p>
+                        {% if closure.booked_count %}
+                        <p class="flex items-start gap-1.5 rounded-xl bg-warning-soft px-3 py-2 text-xs text-warning ring-1 ring-warning-line">
+                            <svg aria-hidden="true" class="mt-0.5 h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
+                            </svg>
+                            <span>
+                                Ya hay {{ closure.booked_count }} cita{{ closure.booked_count|pluralize }} reservada{{ closure.booked_count|pluralize }} en este tramo.
+                                No se cancelan solas: <a href="{% url 'appointments:list' %}" class="font-semibold underline">revísalas en el listado de citas</a>
+                                y avisa a los pacientes.
+                            </span>
+                        </p>
+                        {% endif %}
+                    </div>
+                    <form method="post" action="{% url 'appointments:closure-delete' closure.pk %}"
+                          x-data
+                          @submit="if (!confirm('¿Quitar este cierre? Ese tramo volverá a admitir citas.')) $event.preventDefault()">
+                        {% csrf_token %}
+                        <button type="submit" class="btn-secondary whitespace-nowrap">Quitar cierre</button>
+                    </form>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="px-5 py-8 text-center text-sm text-content-subtle sm:px-6">
+                No hay cierres programados. La clínica admite citas en todo su horario.
+            </p>
+            {% endif %}
+        </section>
+
+        {% if past %}
+        <section class="rounded-3xl bg-surface shadow-soft ring-1 ring-line" aria-labelledby="cierres-pasados">
+            <div class="border-b border-line px-5 py-4 sm:px-6">
+                <h2 id="cierres-pasados" class="text-sm font-semibold text-content-muted">Cierres pasados</h2>
+            </div>
+            <ul class="divide-y divide-line">
+                {% for closure in past %}
+                <li class="px-5 py-3 text-sm text-content-subtle sm:px-6">
+                    <span class="font-medium text-content-muted">{{ closure.label }}</span>
+                    · {{ closure.get_reason_display }}{% if closure.note %} · {{ closure.note }}{% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

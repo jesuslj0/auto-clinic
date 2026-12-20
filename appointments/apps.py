@@ -13,6 +13,7 @@ class AppointmentsConfig(AppConfig):
 
         from appointments.models import (
             Appointment,
+            ClinicClosure,
             Professional,
             ProfessionalSchedule,
             ProfessionalTimeOff,
@@ -34,3 +35,7 @@ class AppointmentsConfig(AppConfig):
             # profesional, no del paciente, pero tampoco va al log.
             sensitive=['note'],
         )
+        # Un cierre de la clínica no lleva datos de salud de nadie («Festivo»,
+        # «Obras»): se audita entero. Quién cierra y cuándo importa, porque cada
+        # cierre impide reservar y alguien tiene que poder preguntar por qué.
+        registry.register(ClinicClosure)

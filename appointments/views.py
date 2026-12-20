@@ -13,7 +13,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
-from django.views.generic import CreateView, FormView, ListView, TemplateView, UpdateView
+from django.views.generic import CreateView, FormView, ListView, TemplateView, UpdateView, View
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
@@ -28,11 +28,19 @@ from appointments.filters import (
 from appointments.forms import (
     AppointmentEditForm,
     AppointmentForm,
+    ClinicClosureForm,
     ProfessionalForm,
     build_schedule_formsets,
 )
 from appointments.reminders import pending_reminder_queryset
-from appointments.models import Appointment, AppointmentStatusHistory, Professional, ProfessionalSchedule
+from appointments.models import (
+    Appointment,
+    AppointmentStatusHistory,
+    ClinicClosure,
+    Professional,
+    ProfessionalSchedule,
+    ProfessionalTimeOff,
+)
 from appointments.services import (
     LIVE_STATUSES,
     booking_cutoff,
@@ -43,6 +51,7 @@ from appointments.services import (
     create_appointment,
     get_clinic_available_slots,
     get_professional_availability,
+    live_appointments_between,
     register_patient_confirmation,
     update_appointment,
 )
@@ -451,6 +460,11 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
             for m in slot_starts
         ]
 
+        # Cierres de la clínica y ausencias propias de la semana, ya en minutos locales de
+        # cada día. Sin clínica (superusuario de plataforma sin perfil) no hay nada que pintar.
+        clinic = professional.clinic if professional else user.clinic
+        blocked_by_day = self._blocked_spans(week_days, clinic, professional)
+
         cards_by_day = {}
         for appt, day, start_min, end_min in placed:
             appt.top_pct = str(round((start_min - range_start) / total_minutes * 100, 4))
@@ -484,8 +498,23 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
                 schedule_label = ''
                 is_working = True
 
+            # Lo que cierra la agenda de este día: el cierre de la clínica y, en la agenda
+            # personal, las ausencias de su dueño. En ambos casos una cita ahí la
+            # rechazaría la validación, así que las casillas no son pulsables.
+            closed_spans = blocked_by_day.get(day, [])
+
             cells = []
             for m in slot_starts:
+                hit = next((s for s in closed_spans if s['start'] < m + SLOT_MINUTES and s['end'] > m), None)
+                if hit is not None:
+                    # La etiqueta va solo en la primera casilla de cada tramo cerrado.
+                    first = m <= hit['start'] < m + SLOT_MINUTES or (m == slot_starts[0] and hit['start'] < m)
+                    cells.append({
+                        'time': f'{m // 60:02d}:{m % 60:02d}',
+                        'state': hit['kind'],
+                        'label': hit['label'] if first else '',
+                    })
+                    continue
                 if any(a < m + SLOT_MINUTES and b > m for a, b in ivs):
                     state = 'work'
                 elif is_working and min_start <= m < max_end:
@@ -494,7 +523,12 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
                     state = 'break'
                 else:
                     state = 'off'
-                cells.append({'time': f'{m // 60:02d}:{m % 60:02d}', 'state': state})
+                cells.append({'time': f'{m // 60:02d}:{m % 60:02d}', 'state': state, 'label': ''})
+
+            # Cerrado el día entero: se avisa también en la cabecera de la columna.
+            whole_day = next(
+                (s for s in closed_spans if s['start'] <= 0 and s['end'] >= 24 * 60), None
+            )
 
             week_days_info.append({
                 'date': day,
@@ -504,6 +538,7 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
                 'schedule_label': schedule_label,
                 'cells': cells,
                 'cards': cards_by_day.get(day, []),
+                'closed_label': whole_day['label'] if whole_day else '',
             })
 
         # Los días no laborables no ocupan columna: se avisan aparte. Salvo que
@@ -597,6 +632,161 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
                 pass
         today = timezone.localdate()
         return today - timedelta(days=today.weekday())
+
+    @staticmethod
+    def _blocked_spans(week_days, clinic, professional):
+        """Lo que cierra la agenda en la semana, partido por día y en minutos locales.
+
+        Devuelve `{día: [{start, end, label, kind}]}` con dos tipos:
+
+        - `kind='closed'`: cierres de la clínica (`ClinicClosure`), para todos.
+        - `kind='absent'`: las ausencias (`ProfessionalTimeOff`) **del propio profesional**,
+          en su agenda personal. Las de los compañeros no se pintan: la vista de la clínica
+          entera casi no se alcanza (una señal da un perfil de profesional a todo usuario
+          con rol y clínica, así que cada cual ve la suya), y mostrar la ausencia ajena
+          enseñaría a todo el personal por qué falta alguien.
+
+        La etiqueta de una ausencia es genérica («Ausencia»), sin motivo ni nota: «Baja»
+        o «Cita médica» son datos personales que ya tiene su dueño en su horario.
+        """
+        if clinic is None:
+            return {}
+
+        tz = timezone.get_current_timezone()
+        window_start = datetime.combine(week_days[0], time(0), tzinfo=tz)
+        window_end = datetime.combine(week_days[-1] + timedelta(days=1), time(0), tzinfo=tz)
+
+        spans_by_day = {}
+
+        def add(starts_at, ends_at, label, kind):
+            for day, (start, end) in _day_spans(starts_at, ends_at, week_days, tz).items():
+                spans_by_day.setdefault(day, []).append(
+                    {'start': start, 'end': end, 'label': label, 'kind': kind}
+                )
+
+        for closure in ClinicClosure.objects.filter(
+            clinic=clinic, starts_at__lt=window_end, ends_at__gt=window_start,
+        ):
+            add(closure.starts_at, closure.ends_at, _closure_label(closure), 'closed')
+
+        if professional is not None:
+            for absence in ProfessionalTimeOff.objects.filter(
+                professional=professional, starts_at__lt=window_end, ends_at__gt=window_start,
+            ):
+                add(absence.starts_at, absence.ends_at, 'Ausencia', 'absent')
+        return spans_by_day
+
+
+def _closure_label(closure):
+    """Texto corto de un cierre para la agenda: «Cerrado · Festivo»."""
+    if closure.reason == ClinicClosure.Reason.OTHER:
+        return f'Cerrado · {closure.note}' if closure.note else 'Cerrado'
+    return f'Cerrado · {closure.get_reason_display()}'
+
+
+def _day_spans(starts_at, ends_at, week_days, tz):
+    """Qué parte de [starts_at, ends_at) cae en cada día de `week_days`, en minutos locales.
+
+    `{día: (minuto_inicio, minuto_fin)}`, con 0 como la medianoche y 1440 como el final
+    del día. Un cierre de varios días da un tramo completo (0–1440) en los intermedios.
+    """
+    spans = {}
+    for day in week_days:
+        day_start = datetime.combine(day, time(0), tzinfo=tz)
+        day_end = datetime.combine(day + timedelta(days=1), time(0), tzinfo=tz)
+        low = max(starts_at, day_start)
+        high = min(ends_at, day_end)
+        if low >= high:
+            continue
+        low_local = low.astimezone(tz)
+        high_local = high.astimezone(tz)
+        start = low_local.hour * 60 + low_local.minute
+        end = 24 * 60 if high >= day_end else high_local.hour * 60 + high_local.minute
+        spans[day] = (start, end)
+    return spans
+
+
+class ClinicClosuresView(ClinicAdminRequiredMixin, TemplateView):
+    """Cierres de la clínica: ver los próximos, añadir uno y quitarlo (solo administradores).
+
+    Una sola pantalla, con el formulario encima de la lista. Un cierre bloquea las
+    reservas del agente y las del panel por igual (`services.ineligibility_reason`),
+    así que crear uno es una decisión de administrador, como los horarios.
+
+    **No cancela ni mueve citas.** Si ya había citas dentro del tramo, se avisa de
+    cuántas son y se dejan como están: quien decide qué hacer con cada paciente es la
+    clínica, no una pantalla de configuración.
+    """
+
+    template_name = 'appointments/closures.html'
+
+    #: Cuántos cierres pasados se enseñan, por si hay que recordar cuál fue.
+    PAST_SHOWN = 10
+
+    def get(self, request, *args, **kwargs):
+        if request.user.clinic is None:
+            return self._no_clinic(request)
+        return self.render_to_response(self.get_context_data(form=ClinicClosureForm(clinic=request.user.clinic)))
+
+    def post(self, request, *args, **kwargs):
+        clinic = request.user.clinic
+        if clinic is None:
+            return self._no_clinic(request)
+
+        form = ClinicClosureForm(request.POST, clinic=clinic)
+        if not form.is_valid():
+            return self.render_to_response(self.get_context_data(form=form))
+
+        closure = form.save()
+        # Las citas que ya hubiera dentro NO se tocan, y el aviso no va en un toast (se
+        # iría a los 4 s): lo enseña la lista, junto al cierre, mientras siga habiéndolas.
+        messages.success(request, f'Cierre guardado: {closure.span_label()}.')
+        return redirect('appointments:closures')
+
+    @staticmethod
+    def _no_clinic(request):
+        messages.error(request, 'Tu usuario no tiene una clínica asignada. Contacta con el administrador.')
+        return redirect('appointments:calendar')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        clinic = self.request.user.clinic
+        tz = ZoneInfo(clinic.timezone)
+        now = timezone.now()
+
+        upcoming = list(ClinicClosure.objects.filter(clinic=clinic, ends_at__gt=now).order_by('starts_at'))
+        past = list(
+            ClinicClosure.objects.filter(clinic=clinic, ends_at__lte=now).order_by('-starts_at')[:self.PAST_SHOWN]
+        )
+        for closure in upcoming + past:
+            # Atributo suelto para la plantilla: el tramo ya en hora de la clínica.
+            closure.label = closure.span_label(tz)
+        for closure in upcoming:
+            # Citas que ya estaban dentro cuando se cerró (o que se colaron después por
+            # otra vía): hay que verlas para decidir qué hacer con cada paciente.
+            closure.booked_count = live_appointments_between(
+                clinic, closure.starts_at, closure.ends_at,
+            ).count()
+
+        context.update({
+            'upcoming': upcoming,
+            'past': past,
+            'section': 'calendar',
+        })
+        return context
+
+
+class ClinicClosureDeleteView(ClinicAdminRequiredMixin, View):
+    """Quita un cierre (POST). El de otra clínica es un 404, como cualquier objeto ajeno."""
+
+    def post(self, request, pk):
+        closure = get_object_or_404(ClinicClosure, pk=pk, clinic=request.user.clinic)
+        label = closure.span_label()
+        # `delete()` de la instancia y no del queryset: el borrado en bloque no deja
+        # rastro en la auditoría.
+        closure.delete()
+        messages.success(request, f'Cierre quitado: {label}. Ese tramo vuelve a admitir citas.')
+        return redirect('appointments:closures')
 
 
 class AppointmentListView(LoginRequiredMixin, TemplateView):

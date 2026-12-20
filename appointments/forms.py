@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+from datetime import time as time_of_day
 from zoneinfo import ZoneInfo
 
 from django import forms
@@ -6,7 +7,7 @@ from django.db.models import Q
 from django.forms import inlineformset_factory
 from django.utils import timezone
 
-from appointments.models import Professional, ProfessionalSchedule, ProfessionalTimeOff
+from appointments.models import ClinicClosure, Professional, ProfessionalSchedule, ProfessionalTimeOff
 from core.models import User
 from patients.models import Patient
 from services.models import Service
@@ -625,6 +626,120 @@ class ProfessionalTimeOffForm(RemovableRowMixin, forms.ModelForm):
 
     def clean_ends_at(self):
         return self._to_utc(self.cleaned_data.get('ends_at'))
+
+
+#: Tope de un cierre. Un año de cierre es casi seguro un error al teclear el año;
+#: mejor avisar que dejar la clínica sin poder reservar nada durante años.
+MAX_CLOSURE_DAYS = 366
+
+
+class ClinicClosureForm(forms.Form):
+    """Cierre de la clínica, tecleado en fechas y —si hace falta— horas de la clínica.
+
+    Tres usos, y la pantalla los explica:
+
+      - «Cerrar el 24 de diciembre»: solo «Desde».
+      - «Cerrar del 5 al 20 de agosto»: «Desde» y «Hasta», sin horas.
+      - «Cerrar el martes de 14:00 a 15:00»: «Desde» y las dos horas.
+
+    Con horas el cierre es de **un solo día**. Si se admitiera «del 5 al 7 de 14:00 a
+    15:00», no habría forma de saber si quien lo teclea quiere esa hora cada día o un
+    único tramo seguido de dos días; es mejor negarse que adivinar.
+
+    Lo que se guarda son instantes UTC (`ClinicClosure`): las fechas y horas se leen
+    en la zona de la clínica y se convierten aquí, igual que el formulario de
+    ausencias.
+    """
+
+    start_date = forms.DateField(
+        label='Desde',
+        widget=forms.DateInput(attrs={'type': 'date', 'class': _FIELD_CLASS}, format='%Y-%m-%d'),
+    )
+    end_date = forms.DateField(
+        label='Hasta', required=False,
+        widget=forms.DateInput(attrs={'type': 'date', 'class': _FIELD_CLASS}, format='%Y-%m-%d'),
+    )
+    start_time = forms.TimeField(
+        label='De', required=False,
+        widget=forms.TimeInput(attrs={'type': 'time', 'class': _FIELD_CLASS}, format='%H:%M'),
+    )
+    end_time = forms.TimeField(
+        label='A', required=False,
+        widget=forms.TimeInput(attrs={'type': 'time', 'class': _FIELD_CLASS}, format='%H:%M'),
+    )
+    reason = forms.ChoiceField(
+        label='Motivo', choices=ClinicClosure.Reason.choices,
+        initial=ClinicClosure.Reason.HOLIDAY,
+        widget=forms.Select(attrs={'class': _FIELD_CLASS}),
+    )
+    note = forms.CharField(
+        label='Nota', required=False, max_length=200,
+        widget=forms.TextInput(attrs={'placeholder': 'Opcional', 'class': _FIELD_CLASS}),
+    )
+
+    def __init__(self, *args, clinic, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.clinic = clinic
+        self.tz = ZoneInfo(clinic.timezone)
+        self.starts_at = None
+        self.ends_at = None
+
+    def clean(self):
+        cleaned = super().clean()
+        start_date = cleaned.get('start_date')
+        if start_date is None:
+            return cleaned  # ya hay un error en ese campo
+
+        end_date = cleaned.get('end_date') or start_date
+        start_time = cleaned.get('start_time')
+        end_time = cleaned.get('end_time')
+
+        if end_date < start_date:
+            self.add_error('end_date', 'La fecha final no puede ser anterior a la inicial.')
+            return cleaned
+        if (end_date - start_date).days >= MAX_CLOSURE_DAYS:
+            self.add_error('end_date', 'Un cierre no puede durar más de un año. Revisa las fechas.')
+            return cleaned
+
+        if start_time or end_time:
+            if not (start_time and end_time):
+                self.add_error(
+                    'end_time' if start_time else 'start_time',
+                    'Indica las dos horas, o ninguna para cerrar el día entero.',
+                )
+                return cleaned
+            if end_date != start_date:
+                self.add_error(
+                    'end_date',
+                    'Con horas, el cierre es de un solo día. Para varios días, deja las horas en blanco.',
+                )
+                return cleaned
+            starts = datetime.combine(start_date, start_time, tzinfo=self.tz)
+            ends = datetime.combine(end_date, end_time, tzinfo=self.tz)
+            if ends <= starts:
+                self.add_error('end_time', 'La hora de fin tiene que ser posterior a la de inicio.')
+                return cleaned
+        else:
+            # Día(s) entero(s): de la medianoche del primero a la del día siguiente al último.
+            starts = datetime.combine(start_date, time_of_day(0), tzinfo=self.tz)
+            ends = datetime.combine(end_date + timedelta(days=1), time_of_day(0), tzinfo=self.tz)
+
+        utc = ZoneInfo('UTC')
+        self.starts_at = starts.astimezone(utc)
+        self.ends_at = ends.astimezone(utc)
+
+        if self.ends_at <= timezone.now():
+            raise forms.ValidationError('Ese periodo ya ha pasado.')
+        return cleaned
+
+    def save(self):
+        return ClinicClosure.objects.create(
+            clinic=self.clinic,
+            starts_at=self.starts_at,
+            ends_at=self.ends_at,
+            reason=self.cleaned_data['reason'],
+            note=self.cleaned_data.get('note', ''),
+        )
 
 
 ScheduleFormSet = inlineformset_factory(
