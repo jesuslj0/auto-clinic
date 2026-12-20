@@ -41,6 +41,7 @@ DESCRIPTIONS = {
     'service_categories': 'Categorías de servicios.',
     'professional_schedules': 'Horarios de los profesionales.',
     'professional_time_off': 'Ausencias de los profesionales.',
+    'professional_extra_hours': 'Ampliaciones de horario de un solo día de los profesionales.',
     'clinic_closures': 'Cierres de la clínica entera (festivos, vacaciones, reuniones).',
     'professional_services': 'Qué servicios ofrece cada profesional.',
     'questionnaire_templates': 'Plantillas de anamnesis.',

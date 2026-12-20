@@ -1,6 +1,6 @@
 {% comment %}
-Horario semanal y ausencias de un profesional: los dos inline formsets con su
-marcado y el JavaScript que añade y quita filas.
+Horario semanal, ausencias y ampliaciones de un día de un profesional: los inline formsets
+con su marcado y el JavaScript que añade y quita filas.
 
 Se incluye en dos sitios (`appointments/professional_form.html`, donde un admin
 gestiona a cualquiera, y `core/tabs/_horario.html`, donde cada uno gestiona lo
@@ -15,6 +15,11 @@ mismos prefijos y la misma timezone.
 
 {% if timeoff_formset %}
 {% include 'appointments/partials/_formset_section.html' with formset=timeoff_formset title='Ausencias' subtitle='Vacaciones, bajas o reuniones que bloquean la agenda. Hora local de la clínica.' add_label='Añadir ausencia' row_partial='appointments/partials/_timeoff_row.html' empty_label='Sin ausencias registradas.' %}
+{% endif %}
+
+{% comment %}`extra_formset` puede faltar (un envío de una pantalla anterior a las ampliaciones): sin él no se pinta la sección.{% endcomment %}
+{% if extra_formset %}
+{% include 'appointments/partials/_formset_section.html' with formset=extra_formset title='Ampliar un día' subtitle='Atender un día concreto fuera de tu horario (por ejemplo, hasta las 21:00 un jueves) sin cambiar la semana. Solo para las citas que das tú desde el panel: el agente de WhatsApp no ofrece estas horas. Hora local de la clínica.' add_label='Añadir día' row_partial='appointments/partials/_extra_hours_row.html' empty_label='Sin ampliaciones previstas.' %}
 {% endif %}
 
 <script>
@@ -60,7 +65,11 @@ mismos prefijos y la misma timezone.
         }
         var from = row.querySelector('input[name$="-start_time"], input[name$="-starts_at"]');
         var to = row.querySelector('input[name$="-end_time"], input[name$="-ends_at"]');
-        var text = (from ? show(from.value) : '') + ' – ' + (to ? show(to.value) : '');
+        // Una ampliación de un día lleva su fecha aparte («08/01/2026 · 20:00 – 21:00»).
+        var dayInput = row.querySelector('input[name$="-date"]');
+        var day = dayInput ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayInput.value) : null;
+        var text = (day ? day[3] + '/' + day[2] + '/' + day[1] + ' · ' : '') +
+            (from ? show(from.value) : '') + ' – ' + (to ? show(to.value) : '');
         var reason = row.querySelector('select[name$="-reason"]');
         if (reason && reason.selectedIndex >= 0) { text += ' · ' + reason.options[reason.selectedIndex].text; }
         return text;

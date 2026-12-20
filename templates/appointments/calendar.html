@@ -203,6 +203,9 @@ sería marcado inválido.
                         {% if day_info.closed_label %}
                             {# Cerrado el día entero (cierre de la clínica, o ausencia en la vista personal). #}
                             <p class="truncate text-[10px] font-semibold leading-tight text-warning">{{ day_info.closed_label }}</p>
+                        {% elif day_info.extended_label %}
+                            {# Horario ampliado solo este día (a mano, no lo ofrece el agente). #}
+                            <p class="truncate text-[10px] font-semibold leading-tight text-info" title="{{ day_info.extended_label }}">{{ day_info.extended_label }}</p>
                         {% elif not day_info.schedule_label and has_schedules %}
                             <p class="text-[10px] font-medium leading-tight text-content-faint">No laboral</p>
                         {% endif %}
@@ -223,7 +226,7 @@ sería marcado inválido.
                         {% for cell in day_info.cells %}
                             {% if cell.state == 'work' %}
                                 {% with slot_clave=slot_fecha|add:'T'|add:cell.time %}
-                                <div class="group relative flex-1 border-t border-line bg-surface {% if cell.time|slice:'3:' != '00' %}border-dashed{% endif %}"
+                                <div class="group relative flex-1 border-t border-line {% if cell.extended %}bg-info-soft/50{% else %}bg-surface{% endif %} {% if cell.time|slice:'3:' != '00' %}border-dashed{% endif %}"
                                      style="flex-basis: 0; min-height: {{ row_min_px }}px;"
                                      :class="esSlotActivo('{{ slot_clave }}') ? 'ring-2 ring-inset ring-brand-500 bg-brand-soft/40' : ''">
                                     {% comment %}Casilla libre: abre el formulario en el panel con esta

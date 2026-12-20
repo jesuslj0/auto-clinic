@@ -15,6 +15,7 @@ class AppointmentsConfig(AppConfig):
             Appointment,
             ClinicClosure,
             Professional,
+            ProfessionalExtraHours,
             ProfessionalSchedule,
             ProfessionalTimeOff,
         )
@@ -29,6 +30,9 @@ class AppointmentsConfig(AppConfig):
         )
         registry.register(Professional)
         registry.register(ProfessionalSchedule)
+        # Una ampliación de horario es agenda, no salud: «jueves hasta las 21:00». Se audita
+        # entera, y la nota (libre) no va al log por la misma razón que la de una ausencia.
+        registry.register(ProfessionalExtraHours, sensitive=['note'])
         registry.register(
             ProfessionalTimeOff,
             # `note` puede llevar el motivo de una baja: es dato de salud del

@@ -7,7 +7,13 @@ from django.db.models import Q
 from django.forms import inlineformset_factory
 from django.utils import timezone
 
-from appointments.models import ClinicClosure, Professional, ProfessionalSchedule, ProfessionalTimeOff
+from appointments.models import (
+    ClinicClosure,
+    Professional,
+    ProfessionalExtraHours,
+    ProfessionalSchedule,
+    ProfessionalTimeOff,
+)
 from core.models import User
 from patients.models import Patient
 from services.models import Service
@@ -628,6 +634,96 @@ class ProfessionalTimeOffForm(RemovableRowMixin, forms.ModelForm):
         return self._to_utc(self.cleaned_data.get('ends_at'))
 
 
+#: Hasta dónde se puede programar una ampliación. Como el tope de un cierre: más allá es
+#: casi seguro un año mal tecleado.
+MAX_EXTRA_HOURS_DAYS_AHEAD = 366
+
+
+class ProfessionalExtraHoursForm(RemovableRowMixin, forms.ModelForm):
+    """Una ampliación de horario de un día. Día y horas son LOCALES de la clínica.
+
+    Como un tramo del horario semanal (`ProfessionalScheduleForm`), no hay conversión
+    a UTC: «el jueves 8 de 20:00 a 21:00» no es un instante hasta que se comprueba una
+    cita. Solo se piden fechas que no hayan pasado (una ampliación ya vivida no sirve
+    para nada), y no más de un año vista.
+    """
+
+    class Meta:
+        model = ProfessionalExtraHours
+        fields = ['date', 'start_time', 'end_time', 'note']
+        # Salen en los errores de cada fila («Día: …»); sin etiquetas Django usaría
+        # el nombre del campo en inglés.
+        labels = {
+            'date': 'Día',
+            'start_time': 'Desde',
+            'end_time': 'Hasta',
+            'note': 'Nota',
+        }
+        widgets = {
+            'date': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date', 'class': _FIELD_CLASS}),
+            'start_time': forms.TimeInput(format='%H:%M', attrs={'type': 'time', 'class': _FIELD_CLASS}),
+            'end_time': forms.TimeInput(format='%H:%M', attrs={'type': 'time', 'class': _FIELD_CLASS}),
+            'note': forms.TextInput(attrs={'placeholder': 'Opcional', 'class': _FIELD_CLASS}),
+        }
+
+    def __init__(self, *args, clinic_tz=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.clinic_tz = clinic_tz or ZoneInfo(timezone.get_current_timezone_name())
+
+    def clean_date(self):
+        day = self.cleaned_data.get('date')
+        if day is None:
+            return day
+        # Una fila ya guardada cuyo día no se toca no se vuelve a juzgar: si no, no se
+        # podría cambiar la nota de una ampliación que está ocurriendo hoy.
+        if self.instance.pk and 'date' not in self.changed_data:
+            return day
+        today = datetime.now(self.clinic_tz).date()
+        if day < today:
+            raise forms.ValidationError('Ese día ya ha pasado.')
+        if day > today + timedelta(days=MAX_EXTRA_HOURS_DAYS_AHEAD):
+            raise forms.ValidationError('Ese día queda demasiado lejos. Revisa el año.')
+        return day
+
+    @property
+    def removal_summary(self):
+        """Qué se pierde al quitarla: «08/01/2026 · 20:00 – 21:00»."""
+        instance = self.instance
+        if instance.date is None or instance.start_time is None or instance.end_time is None:
+            return ''
+        return f'{instance.date:%d/%m/%Y} · {instance.start_time:%H:%M} – {instance.end_time:%H:%M}'
+
+
+class BaseExtraHoursFormSet(forms.BaseInlineFormSet):
+    """Detecta solapamientos ENTRE las filas del propio POST, como `BaseScheduleFormSet`.
+
+    `ProfessionalExtraHours.clean()` mira lo ya guardado, pero durante `is_valid()` las
+    filas nuevas aún no están en la base: dos ampliaciones nuevas del mismo día que se
+    pisan pasarían su validación individual.
+    """
+
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+
+        tramos = []
+        for form in self.forms:
+            if not form.cleaned_data or form.cleaned_data.get('DELETE'):
+                continue
+            dia = form.cleaned_data.get('date')
+            inicio = form.cleaned_data.get('start_time')
+            fin = form.cleaned_data.get('end_time')
+            if dia is None or inicio is None or fin is None:
+                continue
+            for otro_dia, otro_inicio, otro_fin in tramos:
+                if dia == otro_dia and inicio < otro_fin and fin > otro_inicio:
+                    raise forms.ValidationError(
+                        'Hay dos ampliaciones que se solapan el mismo día. Revísalas.'
+                    )
+            tramos.append((dia, inicio, fin))
+
+
 #: Tope de un cierre. Un año de cierre es casi seguro un error al teclear el año;
 #: mejor avisar que dejar la clínica sin poder reservar nada durante años.
 MAX_CLOSURE_DAYS = 366
@@ -755,8 +851,15 @@ TimeOffFormSet = inlineformset_factory(
 )
 
 
+ExtraHoursFormSet = inlineformset_factory(
+    Professional, ProfessionalExtraHours,
+    form=ProfessionalExtraHoursForm, formset=BaseExtraHoursFormSet,
+    extra=0, can_delete=True,
+)
+
+
 def build_schedule_formsets(professional, data=None):
-    """Los dos inline formsets de horario y ausencias de un profesional.
+    """Los tres inline formsets de un profesional: horario, ausencias y ampliaciones de un día.
 
     Vive aquí y no en una vista porque lo usan dos pantallas distintas: el edit
     del profesional (un admin gestionando a otro) y la pestaña «Horario» de «Mi
@@ -764,9 +867,18 @@ def build_schedule_formsets(professional, data=None):
     clínica para convertir los instantes que se teclean —hora local— a los UTC
     que guarda la BD; si el profesional aún no tiene clínica, `clinic_tz=None`
     deja que el formulario use la del proyecto.
+
+    El de ampliaciones (`extra_formset`) enseña solo las de hoy en adelante: las que ya
+    pasaron no se pueden editar ni sirven para nada, y no hay por qué dejarlas en la
+    lista (siguen en la base, y en la auditoría). Quitarlas de aquí no las borra.
+
+    **Con datos, solo entra en juego si el envío trae su formulario de gestión**
+    (`extra-TOTAL_FORMS`): un formset enlazado al que le falta lo da por manipulado y haría
+    inválido todo el guardado. Es lo que le pasa a quien tenía la pantalla abierta de antes
+    de que existieran las ampliaciones: guarda su horario como siempre, sin perder nada.
     """
     clinic_tz = ZoneInfo(professional.clinic.timezone) if professional.clinic_id else None
-    return {
+    formsets = {
         'schedule_formset': ScheduleFormSet(
             data, instance=professional, prefix='schedules',
         ),
@@ -775,3 +887,11 @@ def build_schedule_formsets(professional, data=None):
             form_kwargs={'clinic_tz': clinic_tz},
         ),
     }
+    if data is None or 'extra-TOTAL_FORMS' in data:
+        today = datetime.now(clinic_tz or ZoneInfo(timezone.get_current_timezone_name())).date()
+        formsets['extra_formset'] = ExtraHoursFormSet(
+            data, instance=professional, prefix='extra',
+            queryset=ProfessionalExtraHours.objects.filter(date__gte=today),
+            form_kwargs={'clinic_tz': clinic_tz},
+        )
+    return formsets

@@ -25,6 +25,7 @@ from appointments.models import (
     Appointment,
     ClinicClosure,
     Professional,
+    ProfessionalExtraHours,
     ProfessionalSchedule,
     ProfessionalTimeOff,
 )
@@ -545,10 +546,12 @@ def _covered_minutes(start: datetime, end: datetime, cuts: list) -> float:
 def week_occupancy(professionals, appointments, today: date) -> dict:
     """Horas reservadas frente a horas ofrecidas esta semana, por profesional.
 
-    «Ofrecidas» son los tramos activos del horario semanal menos las ausencias
-    (`ProfessionalTimeOff`) y los cierres de la clínica (`ClinicClosure`) que los
-    pisan; «reservadas», la duración de las citas que ocupan agenda. Es una lectura
-    de capacidad, no una promesa: no contempla huecos entre citas.
+    «Ofrecidas» son los tramos activos del horario semanal, más lo que se haya
+    ampliado un día (`ProfessionalExtraHours`: son horas que el personal sí puede
+    llenar), menos las ausencias (`ProfessionalTimeOff`) y los cierres de la clínica
+    (`ClinicClosure`) que los pisan; «reservadas», la duración de las citas que
+    ocupan agenda. Es una lectura de capacidad, no una promesa: no contempla huecos
+    entre citas.
     """
     start, end = week_bounds(today)
     range_start, range_end = _day_range(start, end)
@@ -563,6 +566,11 @@ def week_occupancy(professionals, appointments, today: date) -> dict:
         professional_id__in=ids, starts_at__lt=range_end, ends_at__gt=range_start
     ):
         time_off.setdefault(absence.professional_id, []).append(absence)
+    extras: dict[int, list] = {}
+    for extra in ProfessionalExtraHours.objects.filter(
+        professional_id__in=ids, date__gte=start, date__lte=end
+    ):
+        extras.setdefault(extra.professional_id, []).append(extra)
     # Un cierre es de la clínica, no de una persona: se reparte entre sus profesionales.
     closures: dict[str, list] = {}
     for closure in ClinicClosure.objects.filter(
@@ -590,19 +598,32 @@ def week_occupancy(professionals, appointments, today: date) -> dict:
     total_offered = total_booked = 0.0
     for professional in professionals:
         offered = 0.0
+        cuts = [(absence.starts_at, absence.ends_at) for absence in time_off.get(professional.pk, [])]
+        cuts += [
+            (closure.starts_at, closure.ends_at)
+            for closure in closures.get(professional.clinic_id, [])
+        ]
+        # Los tramos del horario de cada día, ya con fecha: una ampliación que se pise con
+        # ellos solo suma lo que no tenían (no se cuentan dos veces las mismas horas).
+        regular_spans: dict[int, list] = {}
         for block in schedules.get(professional.pk, []):
             day = start + timedelta(days=block.day_of_week)
             block_start = timezone.make_aware(datetime.combine(day, block.start_time), tz)
             block_end = timezone.make_aware(datetime.combine(day, block.end_time), tz)
+            regular_spans.setdefault(block.day_of_week, []).append((block_start, block_end))
             minutes = max((block_end - block_start).total_seconds() / 60, 0)
-            cuts = [(absence.starts_at, absence.ends_at) for absence in time_off.get(professional.pk, [])]
-            cuts += [
-                (closure.starts_at, closure.ends_at)
-                for closure in closures.get(professional.clinic_id, [])
-            ]
             minutes -= _covered_minutes(block_start, block_end, cuts)
             offered += max(minutes, 0)
             day_offered[block.day_of_week] += max(minutes, 0)
+        for extra in extras.get(professional.pk, []):
+            extra_start = timezone.make_aware(datetime.combine(extra.date, extra.start_time), tz)
+            extra_end = timezone.make_aware(datetime.combine(extra.date, extra.end_time), tz)
+            minutes = max((extra_end - extra_start).total_seconds() / 60, 0)
+            minutes -= _covered_minutes(
+                extra_start, extra_end, cuts + regular_spans.get(extra.date.weekday(), []),
+            )
+            offered += max(minutes, 0)
+            day_offered[extra.date.weekday()] += max(minutes, 0)
         done = booked.get(professional.pk, 0.0)
         total_offered += offered
         total_booked += done

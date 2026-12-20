@@ -38,6 +38,7 @@ from appointments.models import (
     AppointmentStatusHistory,
     ClinicClosure,
     Professional,
+    ProfessionalExtraHours,
     ProfessionalSchedule,
     ProfessionalTimeOff,
 )
@@ -390,15 +391,22 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
             scheduled_at__date__lte=week_start + timedelta(days=6),
         ).exclude(status=Appointment.Status.CANCELLED)
         schedules_qs = ProfessionalSchedule.objects.filter(is_active=True).select_related('professional__user')
+        # Ampliaciones de un día (`ProfessionalExtraHours`) de la semana: abren la agenda
+        # igual que un tramo del horario, pero solo ese día.
+        extras_qs = ProfessionalExtraHours.objects.filter(
+            date__gte=week_start, date__lte=week_start + timedelta(days=6),
+        )
 
         if professional:
             # Vista personal: solo sus citas y su horario
             appointments_qs = appointments_qs.filter(professional=professional)
             schedules_qs = schedules_qs.filter(professional=professional)
+            extras_qs = extras_qs.filter(professional=professional)
         elif user.clinic_id:
             # Admin de clínica (o superusuario con clínica): toda su clínica
             appointments_qs = appointments_qs.filter(clinic=user.clinic)
             schedules_qs = schedules_qs.filter(professional__clinic=user.clinic)
+            extras_qs = extras_qs.filter(professional__clinic=user.clinic)
         elif user.is_superuser:
             # Superusuario de plataforma (sin clínica): ve todas las clínicas
             pass
@@ -406,6 +414,7 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
             # Usuario autenticado sin clínica ni perfil: no ve nada de otras clínicas
             appointments_qs = appointments_qs.none()
             schedules_qs = schedules_qs.none()
+            extras_qs = extras_qs.none()
 
         # Materializar para poder anotar cada cita con su columna de solapamiento.
         appointments = list(appointments_qs)
@@ -427,6 +436,16 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
             for dow, sl in schedule_by_dow.items()
         }
 
+        # Lo ampliado un día concreto, por fecha y en los mismos minutos. Sin horarios
+        # semanales en el alcance (`has_schedules` falso) la agenda ya está toda abierta y
+        # no hay nada que ampliar.
+        extras_by_day = {}
+        if has_schedules:
+            for extra in extras_qs:
+                extras_by_day.setdefault(extra.date, []).append(
+                    (minutes(extra.start_time), minutes(extra.end_time))
+                )
+
         # Citas con su posición en minutos locales. Una cita fuera de horario (dada
         # a mano o antes de cambiar el horario) también tiene que verse: amplía el
         # rango de la rejilla en vez de quedarse sin pintar.
@@ -441,8 +460,12 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
 
         # Rango global: lo que cubra cualquier horario o cita, a filas de media hora.
         if has_schedules:
-            lo = min(a for iv in intervals_by_dow.values() for a, _ in iv)
-            hi = max(b for iv in intervals_by_dow.values() for _, b in iv)
+            # La ampliación entra en el rango aunque cuelgue del horario de cualquier día:
+            # sin esto, abrir hasta las 21:00 no dibujaría ninguna casilla nueva.
+            every_window = [w for iv in intervals_by_dow.values() for w in iv]
+            every_window += [w for ws in extras_by_day.values() for w in ws]
+            lo = min(a for a, _ in every_window)
+            hi = max(b for _, b in every_window)
         else:
             lo, hi = 8 * 60, 18 * 60
         if placed:
@@ -480,7 +503,9 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
         week_days_info = []
         for day in week_days:
             dow = day.weekday()
-            ivs = intervals_by_dow.get(dow, [])
+            regular_ivs = intervals_by_dow.get(dow, [])
+            day_extras = extras_by_day.get(day, [])
+            ivs = regular_ivs + day_extras
 
             if has_schedules and ivs:
                 min_start = min(a for a, _ in ivs)
@@ -492,8 +517,9 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
                 schedule_label = ''
                 is_working = False
             else:
-                # Sin horarios configurados: comportamiento anterior (todo activo)
-                ivs = [(range_start, range_end)]
+                # Sin horarios configurados: comportamiento anterior (todo activo). Es lo
+                # «normal» de la agenda, no una ampliación: ninguna casilla sale marcada.
+                ivs = regular_ivs = [(range_start, range_end)]
                 min_start, max_end = range_start, range_end
                 schedule_label = ''
                 is_working = True
@@ -523,7 +549,16 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
                     state = 'break'
                 else:
                     state = 'off'
-                cells.append({'time': f'{m // 60:02d}:{m % 60:02d}', 'state': state, 'label': ''})
+                cells.append({
+                    'time': f'{m // 60:02d}:{m % 60:02d}',
+                    'state': state,
+                    'label': '',
+                    # Abierta solo por la ampliación de ese día: se pinta distinta para que
+                    # nadie crea que es el horario de siempre.
+                    'extended': state == 'work' and not any(
+                        a < m + SLOT_MINUTES and b > m for a, b in regular_ivs
+                    ),
+                })
 
             # Cerrado el día entero: se avisa también en la cabecera de la columna.
             whole_day = next(
@@ -539,6 +574,7 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
                 'cells': cells,
                 'cards': cards_by_day.get(day, []),
                 'closed_label': whole_day['label'] if whole_day else '',
+                'extended_label': _extended_label(day_extras, regular_ivs),
             })
 
         # Los días no laborables no ocupan columna: se avisan aparte. Salvo que
@@ -675,6 +711,46 @@ class AppointmentCalendarView(LoginRequiredMixin, TemplateView):
             ):
                 add(absence.starts_at, absence.ends_at, 'Ausencia', 'absent')
         return spans_by_day
+
+
+def _uncovered(window, covering):
+    """Las partes de `window` (inicio, fin en minutos) que ningún tramo de `covering` cubre."""
+    pieces = [window]
+    for cover_start, cover_end in sorted(covering):
+        remaining = []
+        for start, end in pieces:
+            if cover_end <= start or cover_start >= end:
+                remaining.append((start, end))
+                continue
+            if start < cover_start:
+                remaining.append((start, cover_start))
+            if cover_end < end:
+                remaining.append((cover_end, end))
+        pieces = remaining
+    return pieces
+
+
+def _extended_label(extras, regular):
+    """Lo que la ampliación de un día añade al horario de siempre: «Ampliado 20:00–21:00».
+
+    Vacío si no hay ampliación o si cae entera dentro de la jornada (no añade nada). Es
+    lo que se lee en la cabecera de la columna, para que una hora de más no parezca un
+    error del horario.
+    """
+    pieces = sorted(piece for window in extras for piece in _uncovered(window, regular))
+    # En la vista de toda la clínica dos profesionales pueden ampliar las mismas horas.
+    added = []
+    for start, end in pieces:
+        if added and start <= added[-1][1]:
+            added[-1] = (added[-1][0], max(added[-1][1], end))
+        else:
+            added.append((start, end))
+    if not added:
+        return ''
+    ranges = ', '.join(
+        f'{start // 60:02d}:{start % 60:02d}–{end // 60:02d}:{end % 60:02d}' for start, end in added
+    )
+    return f'Ampliado {ranges}'
 
 
 def _closure_label(closure):

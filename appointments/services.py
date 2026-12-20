@@ -18,6 +18,7 @@ from appointments.models import (
     AppointmentStatusHistory,
     ClinicClosure,
     Professional,
+    ProfessionalExtraHours,
     ProfessionalSchedule,
     ProfessionalTimeOff,
 )
@@ -150,6 +151,30 @@ def _closure_overlapping(clinic, scheduled_at, end_at):
     ).first()
 
 
+def _merge_windows(windows):
+    """Junta los tramos `(inicio, fin)` que se pisan o se tocan: 16–20 y 20–21 son 16–21.
+
+    Hace falta para que una cita que cruza de la jornada a la ampliación (19:30–20:30)
+    quepa entera: `ineligibility_reason` pide que UN tramo la cubra.
+    """
+    merged = []
+    for start, end in sorted(windows):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _extra_windows(professional, local_date):
+    """Tramos que el profesional ha ampliado ese día (hora local), sin ordenar."""
+    return list(
+        ProfessionalExtraHours.objects.filter(
+            professional=professional, date=local_date,
+        ).values_list('start_time', 'end_time')
+    )
+
+
 DAY_NAMES = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
 
 
@@ -169,7 +194,9 @@ def ineligibility_reason(
       3. Está activo (`is_active`).
       4. Acepta reservas online (`accepts_online_booking`) — SOLO si
          `require_online_booking`.
-      5. Su horario cubre el tramo entero de la cita.
+      5. Su horario cubre el tramo entero de la cita. Por la vía del personal
+         (`require_online_booking=False`) cuenta también lo que haya ampliado ese
+         día (`ProfessionalExtraHours`); por la online, solo el horario semanal.
       6. La clínica no está cerrada (`ClinicClosure`) en ese tramo. Cierra a todos
          por igual, también al staff: es la clínica la que no abre, no una vía.
       7. No tiene una ausencia (`ProfessionalTimeOff`) que la pise.
@@ -183,9 +210,10 @@ def ineligibility_reason(
         que no acepta reservas online: el flag significa "el agente no puede
         ofrecerlo", no "está de baja" (para eso está `is_active`).
 
-    Es lo ÚNICO que se relaja para el staff: todos los demás criterios se aplican
-    igual por ambas vías. `services.py` no sabe nada de HTTP: recibe un booleano,
-    no un `request`.
+    Es lo ÚNICO que se relaja para el staff (dejar de exigir `accepts_online_booking`
+    y sumar al horario la ampliación de un día): todos los demás criterios, cierres y
+    ausencias incluidos, se aplican igual por ambas vías. `services.py` no sabe nada
+    de HTTP: recibe un booleano, no un `request`.
 
     `ignore_overlap` NO relaja nada de cara al usuario: sirve para preguntar "¿este
     profesional podría atenderla si el hueco estuviera libre?", y así distinguir
@@ -208,24 +236,32 @@ def ineligibility_reason(
     local_start = scheduled_at.astimezone(tz)
     local_end = end_at.astimezone(tz)
 
-    tramos = list(
-        ProfessionalSchedule.objects.filter(
+    tramos = [
+        (t.start_time, t.end_time)
+        for t in ProfessionalSchedule.objects.filter(
             professional=professional,
             day_of_week=local_start.weekday(),
             is_active=True,
         ).order_by('start_time')
-    )
+    ]
+    # La ampliación de un día (`ProfessionalExtraHours`) solo vale para el personal del
+    # panel: lo que ve el agente es el horario semanal, así que por la vía online no se
+    # mira. Se une a los tramos de la semana (pegada a la jornada, forma un solo tramo).
+    if not require_online_booking:
+        extras = _extra_windows(professional, local_start.date())
+        if extras:
+            tramos = _merge_windows(tramos + extras)
     if not tramos:
         return f'El profesional no trabaja los {DAY_NAMES[local_start.weekday()]}.'
 
     # Una cita que cruza la medianoche no cabe entera en ningún tramo del día.
     # Con jornada partida basta con que UN tramo la cubra: no puede pisar el parón.
     cabe = local_end.date() == local_start.date() and any(
-        t.start_time <= local_start.time() and local_end.time() <= t.end_time
-        for t in tramos
+        inicio <= local_start.time() and local_end.time() <= fin
+        for inicio, fin in tramos
     )
     if not cabe:
-        rangos = ', '.join(f'{t.start_time:%H:%M}–{t.end_time:%H:%M}' for t in tramos)
+        rangos = ', '.join(f'{inicio:%H:%M}–{fin:%H:%M}' for inicio, fin in tramos)
         return f'La cita debe estar dentro del horario del profesional ({rangos}).'
 
     cierre = _closure_overlapping(clinic, scheduled_at, end_at)

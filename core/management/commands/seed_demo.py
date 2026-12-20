@@ -66,7 +66,9 @@ from agent.services import mark_session_read, record_message
 from appointments.models import (
     Appointment,
     AppointmentStatusHistory,
+    ClinicClosure,
     Professional,
+    ProfessionalExtraHours,
     ProfessionalSchedule,
     ProfessionalTimeOff,
 )
@@ -1328,6 +1330,12 @@ class Command(BaseCommand):
             (f'DELETE FROM {table(Appointment)} WHERE clinic_id = %s', [clinic]),
             (f'DELETE FROM {table(ProfessionalTimeOff)} WHERE professional_id = ANY(%s)',
              [ids['professionals']]),
+            # Lo que se crea probando la agenda a mano (no lo siembra este comando, pero
+            # cuelga de la clínica y de sus profesionales): sin esto el borrado de abajo
+            # chocaría con la clave foránea.
+            (f'DELETE FROM {table(ProfessionalExtraHours)} WHERE professional_id = ANY(%s)',
+             [ids['professionals']]),
+            (f'DELETE FROM {table(ClinicClosure)} WHERE clinic_id = %s', [clinic]),
             (f'DELETE FROM {table(ProfessionalSchedule)} WHERE professional_id = ANY(%s)',
              [ids['professionals']]),
             (f'DELETE FROM {Professional.services.through._meta.db_table} '

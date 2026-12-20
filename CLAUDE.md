@@ -958,9 +958,43 @@ deshacerlas una a una). Reglas:
   perfil de profesional a todo usuario con rol y clínica, así que cada cual ve la suya).
 - El panel de control (`dashboard.week_occupancy`) descuenta los cierres de las horas ofrecidas, sin contar dos veces lo que
   tape a la vez una ausencia y un cierre.
-- **Pendiente** (decidido el 2026-12-20, falta que Elena lo confirme): ampliar el horario **un solo día**. Empezaría solo para
-  citas a mano (el motor de huecos no lo leería, así que el agente nunca lo ofrece), con un modelo por fecha que
-  `ineligibility_reason` mire únicamente cuando `require_online_booking=False`. Abrirlo al agente después es que el motor lo lea.
+- Lo que sigue pendiente de los cierres: decirle al agente «está cerrado por festivo» (hoy un día cerrado le llega como un día
+  sin huecos; pide un indicador en la respuesta de huecos y una frase en el prompt de n8n, que no vive en este repo).
+
+### Ampliar el horario un solo día (`appointments.ProfessionalExtraHours`)
+
+«Hoy cierro a las 21:00, no a las 20:00», o «este sábado abro»: una **ampliación** de un profesional en una fecha, de una hora a
+otra, sin tocar el horario semanal. Es lo contrario de una ausencia (añade atención en vez de quitarla). Decidido el 2026-12-20
+(Elena) empezar **solo para las citas que da el personal a mano**. Reglas:
+
+- **El agente no la ve, a propósito.** `ineligibility_reason` solo suma las ampliaciones del día cuando
+  `require_online_booking=False` (panel, admin, PATCH del personal); por la vía online el horario es el semanal de siempre. El
+  motor de huecos (`get_professional_availability`, `get_clinic_available_slots`) **no** las lee, así que el contrato con n8n no
+  cambia: un día sin horario sigue siendo `works_this_day: false` aunque tenga ampliación. **Abrirlo al agente** es cambiar esas
+  dos cosas (el motor y la rama de `ineligibility_reason`), idealmente con un interruptor «también para el agente» en el modelo
+  (migración pequeña) — no hace falta tocar nada más.
+- **Se une al horario del día.** Una ampliación pegada a la jornada forma un solo tramo con ella (`_merge_windows`: 16–20 + 20–21
+  = 16–21, así que una cita puede cruzar de una a otra); una suelta no se pega a nada. Si no hay ampliaciones ese día, los tramos
+  semanales se usan tal cual (nada cambia para quien no la usa).
+- **Un cierre o una ausencia siguen mandando.** La ampliación solo abre el horario: los pasos 6 (cierre), 7 (ausencia) y 8
+  (solape) de `ineligibility_reason` se aplican igual.
+- **Hora local, sin UTC** (`date` + `start_time`/`end_time`, como `ProfessionalSchedule`). Una fila por tramo; no se pisan dentro
+  del mismo día (modelo, y el formset para las filas de un mismo envío) y no hay dos con la misma hora de inicio.
+- **Dónde se edita:** la misma pantalla que las ausencias — «Mi cuenta → Horario» (cada uno lo suyo) y la edición del profesional
+  (un admin, la de cualquiera) — como tercer formset de `build_schedule_formsets()` (`extra_formset`, prefijo `extra`; fila en
+  `_extra_hours_row.html`). Solo se piden días de hoy a un año vista; la lista solo enseña las de hoy en adelante (las pasadas
+  siguen en la base y en la auditoría). **El formset solo participa si el envío trae `extra-TOTAL_FORMS`**: un formset enlazado al
+  que le falta su formulario de gestión invalida todo el guardado, y así una pantalla abierta de antes del despliegue sigue
+  pudiendo guardar el horario.
+- **Agenda:** la ampliación amplía el rango de la rejilla, sus casillas son pulsables (las de fuera de la jornada, en tono `info`)
+  y la cabecera dice «Ampliado 20:00–21:00»; un día sin horario semanal pero con ampliación tiene columna. Solo se pintan las del
+  profesional cuya agenda se ve. Un cierre sigue pintándose por encima.
+- **Panel de control:** las horas ampliadas cuentan como horas ofrecidas (si no, una cita dentro de la ampliación dejaría la
+  ocupación por encima del 100 %), sin contar dos veces lo que ya cubría el horario y descontando ausencias y cierres.
+- **No cuenta para `agent.attention`** (cuándo atiende alguien tras pedir una persona): ese cálculo sigue mirando el horario
+  semanal. Si se quisiera, habría que leerla allí.
+- Auditado (`note` en `sensitive`), en el admin y en la exportación de datos (`professional_extra_hours`). `seed_demo --undo` borra
+  también estas filas y los cierres (usa SQL directo: una fila colgando impediría borrar la clínica de demo).
 
 ### Citas sin ficha de paciente
 

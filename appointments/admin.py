@@ -4,6 +4,7 @@ from appointments.models import (
     Appointment,
     ClinicClosure,
     Professional,
+    ProfessionalExtraHours,
     ProfessionalSchedule,
     ProfessionalTimeOff,
 )
@@ -25,13 +26,19 @@ class ProfessionalTimeOffInline(admin.TabularInline):
     fields = ('starts_at', 'ends_at', 'reason', 'note')
 
 
+class ProfessionalExtraHoursInline(admin.TabularInline):
+    model = ProfessionalExtraHours
+    extra = 0
+    fields = ('date', 'start_time', 'end_time', 'note')
+
+
 @admin.register(Professional)
 class ProfessionalAdmin(admin.ModelAdmin):
     list_display = ('user', 'professional_type', 'clinic', 'is_active', 'accepts_online_booking')
     search_fields = ('user__email', 'user__first_name', 'user__last_name', 'license_number', 'clinic__name')
     list_filter = ('clinic', 'professional_type', 'is_active', 'accepts_online_booking')
     filter_horizontal = ('services',)
-    inlines = [ProfessionalScheduleInline, ProfessionalTimeOffInline]
+    inlines = [ProfessionalScheduleInline, ProfessionalTimeOffInline, ProfessionalExtraHoursInline]
 
 
 @admin.register(ProfessionalTimeOff)
@@ -40,6 +47,14 @@ class ProfessionalTimeOffAdmin(admin.ModelAdmin):
     list_filter = ('reason', 'professional__clinic')
     search_fields = ('professional__user__first_name', 'professional__user__last_name', 'note')
     ordering = ('-starts_at',)
+
+
+@admin.register(ProfessionalExtraHours)
+class ProfessionalExtraHoursAdmin(admin.ModelAdmin):
+    list_display = ('professional', 'date', 'start_time', 'end_time', 'note')
+    list_filter = ('professional__clinic',)
+    search_fields = ('professional__user__first_name', 'professional__user__last_name', 'note')
+    ordering = ('-date', 'start_time')
 
 
 @admin.register(ClinicClosure)

@@ -39,6 +39,7 @@ from appointments.models import (
     AppointmentStatusHistory,
     ClinicClosure,
     Professional,
+    ProfessionalExtraHours,
     ProfessionalSchedule,
     ProfessionalTimeOff,
 )
@@ -385,6 +386,10 @@ def _professional_schedules(scope):
 
 def _professional_time_off(scope):
     return ProfessionalTimeOff.objects.filter(professional__clinic_id=scope.clinic.pk)
+
+
+def _professional_extra_hours(scope):
+    return ProfessionalExtraHours.objects.filter(professional__clinic_id=scope.clinic.pk)
 
 
 # ---------------------------------------------------------------------------
@@ -777,6 +782,13 @@ ENTITIES: tuple[Entity, ...] = (
         model=ProfessionalTimeOff,
         fields=('id', 'professional_id', 'starts_at', 'ends_at', 'reason', 'note'),
         queryset=_professional_time_off,
+        scopes=(CLINIC,),
+    ),
+    Entity(
+        name='professional_extra_hours',
+        model=ProfessionalExtraHours,
+        fields=('id', 'professional_id', 'date', 'start_time', 'end_time', 'note'),
+        queryset=_professional_extra_hours,
         scopes=(CLINIC,),
     ),
     Entity(

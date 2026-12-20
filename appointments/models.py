@@ -249,6 +249,74 @@ class ProfessionalTimeOff(models.Model):
             raise ValidationError({'ends_at': 'La fecha de fin debe ser posterior a la de inicio.'})
 
 
+class ProfessionalExtraHours(models.Model):
+    """Horas extra de un profesional **un solo día**: «hoy cierro a las 21:00, no a las 20:00».
+
+    Amplía el horario semanal sin tocar la semana entera. Es lo contrario de una
+    ausencia: aquí se **añade** atención a una fecha concreta (sirve igual para alargar
+    un día que ya se trabaja que para abrir uno que no, como un sábado suelto).
+
+    **Solo para las citas que da el personal desde el panel.** El agente y la API
+    pública nunca las ven: `services.ineligibility_reason` solo mira esta tabla cuando
+    `require_online_booking=False`, y el motor de huecos (`get_professional_availability`,
+    `get_clinic_available_slots`) no la lee. Abrirlo al agente sería cambiar esas dos
+    cosas (y decidir si se hace con un interruptor), no tocar este modelo.
+
+    Una ausencia y un cierre de la clínica siguen mandando: si algo cierra esa hora, la
+    ampliación no la abre.
+
+    A diferencia de la ausencia, `start_time`/`end_time` son hora LOCAL de la clínica,
+    como `ProfessionalSchedule`: son «de 20:00 a 21:00» de un día del calendario, no un
+    instante. La conversión a UTC ocurre al comprobar una cita, con el timezone de la
+    clínica.
+    """
+
+    professional = models.ForeignKey(
+        Professional, on_delete=models.CASCADE, related_name='extra_hours'
+    )
+    date = models.DateField()
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    note = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        db_table = 'professional_extra_hours'
+        ordering = ['date', 'start_time']
+        verbose_name = 'ampliación de horario'
+        verbose_name_plural = 'ampliaciones de horario'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['professional', 'date', 'start_time'],
+                name='uniq_prof_extra_date_start',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.professional} — {self.date:%Y-%m-%d} {self.start_time:%H:%M}–{self.end_time:%H:%M}'
+
+    def clean(self):
+        super().clean()
+        if self.start_time and self.end_time and self.start_time >= self.end_time:
+            raise ValidationError({'end_time': 'La hora de fin debe ser posterior a la hora de inicio.'})
+
+        if not (self.professional_id and self.date and self.start_time and self.end_time):
+            return
+
+        conflict = ProfessionalExtraHours.objects.filter(
+            professional_id=self.professional_id,
+            date=self.date,
+            start_time__lt=self.end_time,
+            end_time__gt=self.start_time,
+        ).exclude(pk=self.pk).first()
+        if conflict:
+            raise ValidationError({
+                'start_time': (
+                    f'Este tramo se solapa con otra ampliación de ese día: '
+                    f'{conflict.start_time:%H:%M}–{conflict.end_time:%H:%M}.'
+                )
+            })
+
+
 class ClinicClosure(models.Model):
     """La clínica entera no atiende: un festivo, unas vacaciones, una reunión de equipo.
 
