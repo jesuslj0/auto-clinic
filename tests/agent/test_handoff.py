@@ -74,7 +74,7 @@ class TestEndpoint:
         assert set(notes.values_list('user_id', flat=True)) == {admin_user.pk, staff_user.pk}
         note = notes.first()
         assert note.title == 'Un paciente necesita hablar contigo'
-        assert PHONE in note.detail and 'necesita hablar contigo' in note.detail
+        assert '600 11 12 22' in note.detail and 'necesita hablar contigo' in note.detail
         # El push no lleva nombre ni teléfono ni motivo.
         assert PHONE not in note.title + note.body
         assert note.url.endswith(f'/chats/{session.pk}/')

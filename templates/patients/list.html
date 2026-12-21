@@ -137,8 +137,8 @@ filtrar vuelva siempre a la primera página.
                 {% include 'patients/_avatar.html' with patient=patient classes="h-11 w-11 text-sm" %}
                 <div class="min-w-0 flex-1">
                     <p class="truncate text-sm font-semibold text-content">{{ patient }}</p>
-                    {% with edad=patient.date_of_birth|age tel=patient.phone|phone_parts %}
-                    <p class="truncate text-xs text-content-subtle">{% if edad %}{{ edad }}{% if tel.number %} · {% endif %}{% endif %}{% if tel.number %}{{ tel.prefix }} {{ tel.number }}{% elif not edad %}{{ patient.email|default:"Sin contacto" }}{% endif %}</p>
+                    {% with edad=patient.date_of_birth|age tel=patient.phone|local_phone %}
+                    <p class="truncate text-xs text-content-subtle">{% if edad %}{{ edad }}{% if tel %} · {% endif %}{% endif %}{% if tel %}{{ tel }}{% elif not edad %}{{ patient.email|default:"Sin contacto" }}{% endif %}</p>
                     {% endwith %}
                 </div>
                 <svg class="h-4 w-4 flex-shrink-0 text-content-faint" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
@@ -201,9 +201,7 @@ filtrar vuelva siempre a la primera página.
                             </div>
                         </td>
                         <td class="px-6 py-4">
-                            {% with tel=patient.phone|phone_parts %}
-                            <p class="whitespace-nowrap">{% if tel.prefix %}<span class="text-content-faint">{{ tel.prefix }}</span> {% endif %}<span class="text-content-muted">{{ tel.number }}</span></p>
-                            {% endwith %}
+                            <p class="whitespace-nowrap text-content-muted">{{ patient.phone|local_phone }}</p>
                             {% if patient.email %}<p class="mt-0.5 text-xs text-content-subtle">{{ patient.email }}</p>{% endif %}
                         </td>
                         <td class="whitespace-nowrap px-6 py-4 text-content-muted">{{ patient.created_at|date:"j M Y" }}</td>

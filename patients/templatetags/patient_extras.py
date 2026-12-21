@@ -100,6 +100,24 @@ def split_phone(value) -> dict:
     return {'prefix': '', 'number': raw}
 
 
+def local_phone(value) -> str:
+    """Teléfono para mostrar sin el prefijo de España: «657 38 49 49».
+
+    Los pacientes son españoles, así que «+34» solo estorba. Un indicativo de
+    otro país sí se conserva (ahí el prefijo es información). Solo el detalle
+    del paciente y los chats sin ficha enseñan el prefijo siempre.
+    """
+    parts = split_phone(value)
+    if parts['prefix'] and parts['prefix'] != '+34':
+        return f"{parts['prefix']} {parts['number']}"
+    return parts['number']
+
+
+@register.filter(name='local_phone')
+def local_phone_filter(value):
+    return local_phone(value)
+
+
 @register.filter
 def phone_parts(value):
     """Devuelve las dos piezas del teléfono para pintarlas con estilos distintos.

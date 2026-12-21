@@ -235,7 +235,9 @@ def session_display_name(session) -> str:
         return str(session.patient)
     if session.guardian_id:
         return f'{session.guardian.first_name} {session.guardian.last_name}'.strip() or session.phone
-    return session.phone or 'Un contacto'
+    # Sin ficha ni contacto: el número es lo único que identifica el hilo; sin el «+34».
+    from patients.templatetags.patient_extras import local_phone
+    return local_phone(session.phone) or 'Un contacto'
 
 
 def resolve_test_phone(clinic) -> str:

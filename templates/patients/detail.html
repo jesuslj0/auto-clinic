@@ -20,7 +20,7 @@ de cada día. El resto de datos vive en «Perfil».{% endcomment %}
 {% block page_subheading %}
 <p class="truncate text-xs text-content-subtle sm:text-sm">
     {% with years=patient.date_of_birth|age %}{% if years %}{{ years }} · {% endif %}{% endwith %}
-    {% with tel=patient.phone|phone_parts %}{% if tel.number %}{{ tel.prefix }} {{ tel.number }}{% else %}Sin teléfono{% endif %}{% endwith %}
+    {% with tel=patient.phone|local_phone %}{% if tel %}{{ tel }}{% else %}Sin teléfono{% endif %}{% endwith %}
 </p>
 {% endblock %}
 

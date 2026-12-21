@@ -17,7 +17,7 @@ Recibe `session` y `query`.
         {% elif session.guardian %}
         <p class="truncate text-sm font-semibold text-content">{{ session.guardian }} <span class="font-normal text-content-faint">· contacto de {{ session.guardian.links.count }} paciente{{ session.guardian.links.count|pluralize }}</span></p>
         {% else %}
-        <p class="truncate text-sm font-semibold text-content">{% with tel=session.phone|phone_parts %}{% if tel.prefix %}<span class="font-normal text-content-faint">{{ tel.prefix }}</span> {% endif %}{{ tel.number }}{% endwith %}</p>
+        <p class="truncate text-base font-semibold text-content">{% with tel=session.phone|phone_parts %}{% if tel.prefix %}<span class="font-medium text-content-muted">{{ tel.prefix }}</span> {% endif %}<span class="font-semibold tracking-wide text-content">{{ tel.number }}</span>{% endwith %}</p>
         {% endif %}
         {% comment %}WhatsApp no da presencia («en línea») ni «escribiendo» del paciente: solo lo que sí
         sabemos, la hora de su último mensaje y lo que queda de la ventana de 24 h.{% endcomment %}
