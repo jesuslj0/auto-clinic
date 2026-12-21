@@ -15,6 +15,7 @@
           }"
           @change="check()">
         {% csrf_token %}
+        <div class="overflow-x-auto">
         <table class="w-full text-sm">
             <thead>
                 <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-content-subtle">
@@ -37,6 +38,7 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
         <div class="flex items-center justify-between gap-3 border-t border-line px-4 py-3">
             <p class="text-xs text-content-subtle">El push solo llega si el aviso está activo también en el panel.</p>
             <button type="submit" class="btn-primary" :disabled="!dirty">Guardar</button>

@@ -35,6 +35,7 @@ emite en toda página del panel, aunque no contenga ningún formulario.
     x-data="{ sidebarOpen: false, logoutOpen: false }"
     @keydown.escape.window="sidebarOpen = false; logoutOpen = false"
 >
+    <a href="#contenido" class="skip-link">Saltar al contenido</a>
 
     <!-- Mobile overlay -->
     {% if request.user.is_authenticated %}
@@ -293,7 +294,7 @@ emite en toda página del panel, aunque no contenga ningún formulario.
             pone la propia cabecera (`py-3 sm:py-5`), el mismo que la separa de la barra
             de búsqueda. Una página sin cabecera (la agenda) devuelve el suyo con
             `main_top_padding`.{% endcomment %}
-            <main class="flex-1">
+            <main id="contenido" tabindex="-1" class="flex-1 focus:outline-none">
                 <div class="mx-auto max-w-page px-4 pb-6 sm:px-6 lg:px-8 {% block main_top_padding %}pt-0{% endblock %}">
                     {% if messages %}{% endif %}
                     {% block content %}{% endblock %}

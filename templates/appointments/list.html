@@ -215,15 +215,15 @@
         </p>
         <div class="flex flex-wrap items-center justify-center gap-1">
             {% if page_obj.has_previous %}
-                <a href="?{% appointment_query page=page_obj.previous_page_number %}"
+                <a href="?{% appointment_query page=page_obj.previous_page_number %}" aria-label="Página anterior"
                    class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-line text-content-muted transition hover:bg-muted">
-                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
                     </svg>
                 </a>
             {% else %}
                 <span class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-line text-content-faint cursor-not-allowed">
-                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
                     </svg>
                 </span>
@@ -241,15 +241,15 @@
             {% endfor %}
 
             {% if page_obj.has_next %}
-                <a href="?{% appointment_query page=page_obj.next_page_number %}"
+                <a href="?{% appointment_query page=page_obj.next_page_number %}" aria-label="Página siguiente"
                    class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-line text-content-muted transition hover:bg-muted">
-                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
                     </svg>
                 </a>
             {% else %}
                 <span class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-line text-content-faint cursor-not-allowed">
-                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
                     </svg>
                 </span>

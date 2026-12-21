@@ -172,6 +172,10 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
     /* El CSS de Tailwind llega por CDN (asíncrono): sin esto el fondo parpadea
        en blanco hasta que compila. */
     html { background-color: rgb(var(--c-canvas)); }
+    /* El esquema de los controles nativos (icono de fecha/hora, scroll...) sigue
+       al tema de la APP, no al del sistema: con el SO en oscuro y la app en claro,
+       el meta `light dark` los pintaba claros sobre fondo blanco. */
+    html { color-scheme: light; }
     .dark { color-scheme: dark; }
 </style>
 
@@ -524,9 +528,15 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
             background-color: rgb(var(--c-surface-raised));
             color: rgb(var(--c-content));
         }
-        /* Los selectores nativos de fecha/hora vienen con icono negro */
+        /* Icono de los selectores nativos de fecha/hora. `.dark { color-scheme: dark }`
+           ya lo pinta claro: invertirlo encima lo dejaba negro sobre fondo oscuro
+           (invisible). Solo se suaviza y se marca como pulsable. */
         .dark :where(input)::-webkit-calendar-picker-indicator {
-            filter: invert(1) opacity(0.6);
+            opacity: 0.7;
+            cursor: pointer;
+        }
+        .dark :where(input)::-webkit-calendar-picker-indicator:hover {
+            opacity: 1;
         }
         /* El autorrelleno del navegador pinta un amarillo fijo que ignora todo
            lo anterior; solo se puede tapar con un inset shadow. */
@@ -537,6 +547,52 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
             -webkit-box-shadow: 0 0 0 1000px rgb(var(--c-surface-raised)) inset;
             caret-color: rgb(var(--c-content));
         }
+    }
+</style>
+
+<style>
+    /* Accesibilidad y táctil (CSS plano, fuera de Tailwind, para que gane a las
+       utilidades `text-sm` donde hace falta). */
+
+    /* Enlace «Saltar al contenido»: solo aparece al tabular. */
+    .skip-link {
+        position: absolute; left: 0.5rem; top: -4rem; z-index: 100;
+        padding: 0.625rem 1rem; border-radius: 0.75rem;
+        background: rgb(var(--c-surface)); color: rgb(var(--c-content));
+        font-size: 0.875rem; font-weight: 600;
+        box-shadow: 0 0 0 2px rgb(var(--c-brand-fg)), 0 8px 24px rgba(15, 23, 42, 0.2);
+        transition: top 0.15s;
+    }
+    .skip-link:focus { top: 0.5rem; }
+
+    /* Foco visible en todo lo que se pulsa con teclado y no define el suyo. */
+    :where(a, button, summary, [role="button"], [tabindex="0"]):focus-visible {
+        outline: 2px solid rgb(var(--c-brand-fg));
+        outline-offset: 2px;
+    }
+
+    /* Quien pide menos movimiento (sistema operativo) no recibe animaciones. */
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+            scroll-behavior: auto !important;
+        }
+    }
+
+    /* iOS hace zoom al enfocar un campo con menos de 16 px y no lo deshace:
+       en móvil y tableta táctil los campos de texto van a 16 px. */
+    @media (pointer: coarse) and (max-width: 1023.98px) {
+        input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']),
+        select, textarea {
+            font-size: 16px !important;
+        }
+    }
+
+    /* Objetivos táctiles: mínimo cómodo (44 px) en pantallas táctiles. */
+    @media (pointer: coarse) {
+        .icon-btn-ghost { min-width: 2.75rem; min-height: 2.75rem; }
     }
 </style>
 
