@@ -117,7 +117,7 @@ cuántas son y la clínica decide qué hacer con cada paciente.
                             </svg>
                             <span>
                                 Ya hay {{ closure.booked_count }} cita{{ closure.booked_count|pluralize }} reservada{{ closure.booked_count|pluralize }} en este tramo.
-                                No se cancelan solas: <a href="{% url 'appointments:list' %}" class="font-semibold underline">revísalas en el listado de citas</a>
+                                No se cancelan solas: <a href="{{ closure.list_url }}" class="font-semibold underline">revísalas en el listado de citas</a>
                                 y avisa a los pacientes.
                             </span>
                         </p>

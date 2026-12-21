@@ -631,7 +631,54 @@ class ProfessionalTimeOffForm(RemovableRowMixin, forms.ModelForm):
         return self._to_utc(self.cleaned_data.get('starts_at'))
 
     def clean_ends_at(self):
-        return self._to_utc(self.cleaned_data.get('ends_at'))
+        ends_at = self._to_utc(self.cleaned_data.get('ends_at'))
+        if ends_at is None:
+            return ends_at
+        # Un periodo que ya ha acabado no bloquea nada y solo ensucia la lista. Se mira el FIN,
+        # no el inicio: una baja que empezó ayer y sigue sí se puede registrar hoy.
+        # Una fila ya guardada cuyo fin no se toca no se vuelve a juzgar: si no, guardar el
+        # horario con una ausencia antigua en la lista fallaría siempre. (No se usa
+        # `changed_data`: el valor inicial de estos campos es un texto en hora local, y
+        # contra un datetime siempre saldría «cambiado».)
+        if self.instance.pk and self.instance.ends_at == ends_at:
+            return ends_at
+        if ends_at <= timezone.now():
+            raise forms.ValidationError('Ese periodo ya ha pasado.')
+        return ends_at
+
+    @property
+    def booked_appointments(self):
+        """Citas vivas de esta persona que ya caen dentro de la ausencia, para avisar.
+
+        Solo de una ausencia guardada y aún no terminada. Crear una ausencia NO toca las
+        citas que hubiera dentro: este aviso es para que quien la crea decida qué hacer con
+        cada paciente. Una ausencia sin guardar no cuenta (todavía no bloquea nada).
+        """
+        instance = self.instance
+        if (
+            not instance.pk or instance.starts_at is None or instance.ends_at is None
+            or instance.ends_at <= timezone.now()
+        ):
+            return None
+        from appointments.services import live_appointments_between
+
+        professional = instance.professional
+        return live_appointments_between(
+            professional.clinic, instance.starts_at, instance.ends_at, professional=professional,
+        )
+
+    @property
+    def booked_count(self) -> int:
+        appointments = self.booked_appointments
+        return appointments.count() if appointments is not None else 0
+
+    @property
+    def booked_list_url(self) -> str:
+        """El listado de citas de esos días, de esa persona."""
+        from appointments.filters import list_url_between
+
+        instance = self.instance
+        return list_url_between(instance.starts_at, instance.ends_at, professional_id=instance.professional_id)
 
 
 #: Hasta dónde se puede programar una ampliación. Como el tope de un cierre: más allá es

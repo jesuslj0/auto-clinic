@@ -424,9 +424,11 @@ emite en toda página del panel, aunque no contenga ningún formulario.
                     ? 'bg-surface ring-line text-content'
                     : (toast.type === 'error'
                         ? 'bg-danger-soft ring-danger-line text-danger'
-                        : (toast.type === 'info'
-                            ? 'bg-info-soft ring-info-line text-info'
-                            : 'bg-success-soft ring-success-line text-success'))"
+                        : (toast.type === 'warning'
+                            ? 'bg-warning-soft ring-warning-line text-warning'
+                            : (toast.type === 'info'
+                                ? 'bg-info-soft ring-info-line text-info'
+                                : 'bg-success-soft ring-success-line text-success')))"
                 class="flex w-80 items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium shadow-soft ring-1"
                 role="alert"
             >
@@ -440,8 +442,8 @@ emite en toda página del panel, aunque no contenga ningún formulario.
                 </template>
                 <template x-if="!toast.icon">
                     <svg class="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                        <path x-show="toast.type !== 'error'" stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-                        <path x-show="toast.type === 'error'" stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                        <path x-show="toast.type !== 'error' && toast.type !== 'warning'" stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                        <path x-show="toast.type === 'error' || toast.type === 'warning'" stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
                     </svg>
                 </template>
                 {% comment %}`toast.meta` (solo en los de categoría): «hace 1 h» bajo el título, sin
@@ -527,7 +529,8 @@ emite en toda página del panel, aunque no contenga ningún formulario.
             const mgr = document.getElementById('toast-container')?._x_dataStack?.[0];
             if (!mgr) return;
             {% for message in messages %}
-            mgr.add("{{ message.message|escapejs }}", "{{ message.tags|default:'success' }}");
+            {# Un aviso (`messages.warning`) no se va solo: es algo que la clínica tiene que revisar. #}
+            mgr.add("{{ message.message|escapejs }}", "{{ message.tags|default:'success' }}", {sticky: {% if message.level_tag == 'warning' %}true{% else %}false{% endif %}});
             {% endfor %}
         });
     </script>

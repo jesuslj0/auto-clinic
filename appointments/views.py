@@ -24,6 +24,7 @@ from appointments.filters import (
     PROCEDURE_CHOICES,
     AppointmentFilters,
     annotate_procedures,
+    list_url_between,
 )
 from appointments.forms import (
     AppointmentEditForm,
@@ -47,6 +48,7 @@ from appointments.services import (
     booking_cutoff,
     AppointmentDomainError,
     InvalidTransition,
+    appointments_inside_time_off,
     cancel_appointment,
     confirm_by_clinic,
     create_appointment,
@@ -54,6 +56,7 @@ from appointments.services import (
     get_professional_availability,
     live_appointments_between,
     register_patient_confirmation,
+    time_off_warning,
     update_appointment,
 )
 from appointments.serializers import AppointmentSerializer, ProfessionalScheduleSerializer, ProfessionalSerializer
@@ -843,6 +846,7 @@ class ClinicClosuresView(ClinicAdminRequiredMixin, TemplateView):
             closure.booked_count = live_appointments_between(
                 clinic, closure.starts_at, closure.ends_at,
             ).count()
+            closure.list_url = list_url_between(closure.starts_at, closure.ends_at)
 
         context.update({
             'upcoming': upcoming,
@@ -1555,6 +1559,9 @@ class ProfessionalUpdateView(ClinicAdminRequiredMixin, UpdateView):
             fs.save()
 
         messages.success(self.request, 'Profesional actualizado correctamente.')
+        inside = appointments_inside_time_off(self.object)
+        if inside:
+            messages.warning(self.request, time_off_warning(inside))
         return redirect(self.get_success_url())
 
 

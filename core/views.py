@@ -26,9 +26,11 @@ from appointments.filters import month_bounds
 from appointments.models import Appointment, AppointmentStatusHistory
 from appointments.services import (
     AppointmentDomainError,
+    appointments_inside_time_off,
     cancel_appointment,
     confirm_by_clinic,
     create_patient_from_appointment,
+    time_off_warning,
 )
 from audit.mixins import log_access
 from audit.models import AccessLog
@@ -398,6 +400,11 @@ class AccountScheduleView(AccountTabMixin, View):
         for fs in formsets.values():
             fs.save()
         messages.success(request, 'Horario actualizado correctamente.')
+        # Una ausencia no cancela ni mueve las citas que ya hubiera dentro: se avisa (sin que
+        # se vaya solo) para que se revisen. El mismo aviso sigue en la fila, en la lista.
+        inside = appointments_inside_time_off(self.professional)
+        if inside:
+            messages.warning(request, time_off_warning(inside))
         return redirect('core:account-schedule')
 
 

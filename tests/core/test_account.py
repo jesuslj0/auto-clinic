@@ -318,8 +318,8 @@ def test_staff_saves_their_own_time_off_in_clinic_local_time(client, staff_user,
 
     response = client.post(SCHEDULE_URL, _schedule_post(**{
         'timeoff-TOTAL_FORMS': '1',
-        'timeoff-0-starts_at': '2026-07-01T09:00',
-        'timeoff-0-ends_at': '2026-07-15T20:00',
+        'timeoff-0-starts_at': '2040-07-01T09:00',
+        'timeoff-0-ends_at': '2040-07-15T20:00',
         'timeoff-0-reason': ProfessionalTimeOff.Reason.VACATION,
         'timeoff-0-note': '',
     }))
@@ -341,8 +341,8 @@ def test_an_invalid_row_saves_nothing(client, staff_user):
         'schedules-0-end_time': '09:00',  # fin antes que inicio
         'schedules-0-is_active': 'on',
         'timeoff-TOTAL_FORMS': '1',
-        'timeoff-0-starts_at': '2026-07-01T09:00',
-        'timeoff-0-ends_at': '2026-07-15T20:00',
+        'timeoff-0-starts_at': '2040-07-01T09:00',
+        'timeoff-0-ends_at': '2040-07-15T20:00',
         'timeoff-0-reason': ProfessionalTimeOff.Reason.VACATION,
         'timeoff-0-note': '',
     }))

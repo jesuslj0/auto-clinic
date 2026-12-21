@@ -958,6 +958,14 @@ deshacerlas una a una). Reglas:
   perfil de profesional a todo usuario con rol y clínica, así que cada cual ve la suya).
 - El panel de control (`dashboard.week_occupancy`) descuenta los cierres de las horas ofrecidas, sin contar dos veces lo que
   tape a la vez una ausencia y un cierre.
+- **Ausencias: reglas de la pantalla** (`ProfessionalTimeOffForm`). Un periodo que **ya ha acabado** se rechaza («Ese periodo ya ha
+  pasado»); se mira el *fin*, no el inicio, porque una baja que empezó ayer y sigue sí se registra hoy. Una fila ya guardada cuyo
+  fin no se toca no se vuelve a juzgar (si no, una ausencia antigua en la lista impediría guardar el resto del horario; no se usa
+  `changed_data` porque el valor inicial de estos campos es texto en hora local y siempre saldría «cambiado»). Las ausencias, como
+  los cierres, **no tocan las citas que ya había dentro**: se avisa con una nota ámbar en la fila («Ya hay N citas reservadas en este
+  tramo», con enlace al listado de esos días y de esa persona — `filters.list_url_between`) mientras las haya, y al guardar un
+  `messages.warning` que **no se va solo** (`base.html` pinta los `warning` en ámbar y los deja hasta cerrarlos; antes salían en verde
+  y a los 4,5 s). El agente ya no ofrece ni reserva dentro de una ausencia (motor de huecos y `ineligibility_reason`).
 - Lo que sigue pendiente de los cierres: decirle al agente «está cerrado por festivo» (hoy un día cerrado le llega como un día
   sin huecos; pide un indicador en la respuesta de huecos y una frase en el prompt de n8n, que no vive en este repo).
 

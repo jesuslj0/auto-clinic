@@ -28,6 +28,31 @@ from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
+def list_url_between(starts_at, ends_at, *, professional_id='') -> str:
+    """Enlace al listado de citas de los días que toca un tramo (instantes UTC).
+
+    Lo usan los avisos de «ya hay citas dentro de este cierre / esta ausencia» para llevar
+    a quien los lee justo a esas citas, no al mes en curso. El fin de un tramo es exclusivo
+    (un cierre «todo el día» acaba a las 00:00 del siguiente), así que el último día es el
+    del instante anterior. `professional_id` vacío es «todos» (convenio de este módulo:
+    ausente es «lo mío», vacío es «todos»).
+    """
+    from datetime import timedelta
+    from urllib.parse import urlencode
+
+    from django.urls import reverse
+
+    first = timezone.localtime(starts_at).date()
+    last = max(timezone.localtime(ends_at - timedelta(microseconds=1)).date(), first)
+    query = urlencode({
+        'desde': first.isoformat(),
+        'hasta': last.isoformat(),
+        'profesional': str(professional_id) if professional_id else '',
+        'sort': 'asc',
+    })
+    return f'{reverse("appointments:list")}?{query}'
+
+
 #: Valores del filtro de procedimiento. Viajan en castellano porque la URL del
 #: panel se lee y se comparte.
 PROCEDURE_WITH = 'con'

@@ -51,6 +51,8 @@ __all__ = [
     'get_professional_availability',
     'get_clinic_available_slots',
     'live_appointments_between',
+    'appointments_inside_time_off',
+    'time_off_warning',
 ]
 
 
@@ -1366,18 +1368,49 @@ def _closure_intervals(clinic, day_start: datetime, day_end: datetime) -> list:
     return [(cierre.starts_at, cierre.ends_at) for cierre in cierres]
 
 
-def live_appointments_between(clinic, starts_at: datetime, ends_at: datetime):
+def live_appointments_between(clinic, starts_at: datetime, ends_at: datetime, *, professional=None):
     """Citas de la clínica que ocupan agenda (`BLOCKING_STATUSES`) y pisan [starts_at, ends_at).
 
-    La usa la pantalla de cierres para avisar de las citas que ya había dentro de un
-    cierre. Solo lee: crear un cierre no cancela ni mueve ninguna cita.
+    La usan los avisos de cierres y de ausencias para decir cuántas citas ya había dentro
+    del tramo. Con `professional`, solo las de esa persona (una ausencia es de uno; un
+    cierre, de todos). Solo lee: crear un cierre o una ausencia no cancela ni mueve
+    ninguna cita.
     """
-    return Appointment.objects.filter(
+    appointments = Appointment.objects.filter(
         clinic=clinic,
         status__in=BLOCKING_STATUSES,
         scheduled_at__lt=ends_at,
     ).filter(
         Q(end_at__gt=starts_at) | Q(end_at__isnull=True, scheduled_at__gte=starts_at)
+    )
+    if professional is not None:
+        appointments = appointments.filter(professional=professional)
+    return appointments
+
+
+def appointments_inside_time_off(professional) -> int:
+    """Cuántas citas vivas de esta persona caen dentro de alguna ausencia que aún no ha acabado.
+
+    Una cita que cae en dos ausencias que se solapan cuenta una vez. Solo lee: es lo que se
+    dice al guardar el horario para que la clínica las revise, y no toca ninguna.
+    """
+    pks = set()
+    for absence in ProfessionalTimeOff.objects.filter(professional=professional, ends_at__gt=timezone.now()):
+        pks.update(
+            live_appointments_between(
+                professional.clinic, absence.starts_at, absence.ends_at, professional=professional,
+            ).values_list('pk', flat=True)
+        )
+    return len(pks)
+
+
+def time_off_warning(count: int) -> str:
+    """El aviso que se muestra al guardar una ausencia con citas ya dentro."""
+    plural = count != 1
+    return (
+        f'Ojo: ya hay {count} cita{"s" if plural else ""} dentro de una ausencia. '
+        f'No se {"han" if plural else "ha"} cancelado ni movido: revísa{"las" if plural else "la"} '
+        f'en la lista de ausencias (aviso en ámbar) y avisa a {"los pacientes" if plural else "el paciente"}.'
     )
 
 

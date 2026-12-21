@@ -104,7 +104,7 @@ class TestReasons:
         client.force_login(staff_user)
         response = client.post(SCHEDULE_URL, _management(**{
             'timeoff-TOTAL_FORMS': '1',
-            'timeoff-0-starts_at': '2026-09-01T09:00', 'timeoff-0-ends_at': '2026-09-01T14:00',
+            'timeoff-0-starts_at': '2040-09-01T09:00', 'timeoff-0-ends_at': '2040-09-01T14:00',
             'timeoff-0-reason': value, 'timeoff-0-note': '',
         }))
 
@@ -116,7 +116,7 @@ class TestReasons:
         client.force_login(staff_user)
         response = client.post(SCHEDULE_URL, _management(**{
             'timeoff-TOTAL_FORMS': '1',
-            'timeoff-0-starts_at': '2026-09-01T09:00', 'timeoff-0-ends_at': '2026-09-01T14:00',
+            'timeoff-0-starts_at': '2040-09-01T09:00', 'timeoff-0-ends_at': '2040-09-01T14:00',
             'timeoff-0-reason': 'inventado',
         }))
 
@@ -164,7 +164,7 @@ class TestRemovingAndUndoing:
         client.force_login(staff_user)
         response = client.post(SCHEDULE_URL, _management(**{
             'timeoff-TOTAL_FORMS': '1',
-            'timeoff-0-starts_at': '2026-09-01T09:00', 'timeoff-0-ends_at': '2026-09-01T14:00',
+            'timeoff-0-starts_at': '2040-09-01T09:00', 'timeoff-0-ends_at': '2040-09-01T14:00',
             'timeoff-0-reason': 'other', 'timeoff-0-DELETE': 'on',
             'schedules-TOTAL_FORMS': '1', 'schedules-0-day_of_week': '0',
             'schedules-0-start_time': '15:00', 'schedules-0-end_time': '09:00',
@@ -219,7 +219,7 @@ class TestFormState:
         client.force_login(staff_user)
         response = client.post(SCHEDULE_URL, _management(**{
             'timeoff-TOTAL_FORMS': '1',
-            'timeoff-0-starts_at': '2026-09-02T09:00', 'timeoff-0-ends_at': '2026-09-01T14:00',
+            'timeoff-0-starts_at': '2040-09-02T09:00', 'timeoff-0-ends_at': '2040-09-01T14:00',
             'timeoff-0-reason': 'other',
         }))
 

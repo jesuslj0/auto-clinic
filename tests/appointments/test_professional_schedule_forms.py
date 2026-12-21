@@ -175,8 +175,9 @@ class TestTimeOff:
         """
         data = _base_post(prof_sin_horario, **{
             'timeoff-TOTAL_FORMS': '1',
-            'timeoff-0-starts_at': '2026-08-10T09:00',
-            'timeoff-0-ends_at': '2026-08-10T13:00',
+            # Lejos en el futuro: una ausencia nueva no puede haber acabado ya.
+            'timeoff-0-starts_at': '2040-08-10T09:00',
+            'timeoff-0-ends_at': '2040-08-10T13:00',
             'timeoff-0-reason': ProfessionalTimeOff.Reason.VACATION,
             'timeoff-0-note': 'Congreso',
         })
@@ -206,8 +207,8 @@ class TestTimeOff:
     def test_end_before_start_is_rejected(self, edit_client, prof_sin_horario):
         data = _base_post(prof_sin_horario, **{
             'timeoff-TOTAL_FORMS': '1',
-            'timeoff-0-starts_at': '2026-08-10T13:00',
-            'timeoff-0-ends_at': '2026-08-10T09:00',
+            'timeoff-0-starts_at': '2040-08-10T13:00',
+            'timeoff-0-ends_at': '2040-08-10T09:00',
             'timeoff-0-reason': ProfessionalTimeOff.Reason.OTHER,
         })
         resp = edit_client.post(_url(prof_sin_horario), data)
