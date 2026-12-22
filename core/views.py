@@ -922,7 +922,6 @@ class AppointmentQuickDetailView(LoginRequiredMixin, View):
     """Devuelve un fragmento HTML con el resumen de una cita para el panel lateral del calendario."""
 
     def get(self, request, appointment_id):
-        from django.template.loader import render_to_string
         appointment = get_object_or_404(
             Appointment.objects.select_related('patient', 'service', 'professional__user'),
             pk=appointment_id,
@@ -930,13 +929,35 @@ class AppointmentQuickDetailView(LoginRequiredMixin, View):
         user = request.user
         if (user.clinic_id and appointment.clinic_id != user.clinic_id) or (not user.clinic_id and not user.is_superuser):
             raise PermissionDenied
-        from django.http import HttpResponse
-        html = render_to_string(
-            'dashboard/_appointment_quick_detail.html',
-            {'appointment': appointment, 'request': request},
-        )
-        return HttpResponse(html)
+        return render(request, 'dashboard/_appointment_quick_detail.html', self._context(appointment, user))
 
+    @staticmethod
+    def _context(appointment, user):
+        start = timezone.localtime(appointment.scheduled_at)
+        end = timezone.localtime(appointment.get_end_datetime())
+        days = (start.date() - timezone.localdate()).days
+        service = appointment.service
+        # El alta es la entrada del historial sin estado anterior: dice quién la creó.
+        creation = appointment.status_history.filter(from_status__isnull=True).first()
+        creator = ''
+        if appointment.source == Appointment.Source.STAFF and creation and creation.actor_label:
+            own = {user.get_full_name(), user.email} - {''}
+            creator = 'ti' if creation.actor_label in own else creation.actor_label
+        # Con ficha manda la ficha, salvo en la cita pedida para un familiar.
+        phone = appointment.patient_phone
+        if appointment.patient and appointment.patient.phone and not appointment.booked_for_other:
+            phone = appointment.patient.phone
+        return {
+            'appointment': appointment,
+            'start': start,
+            'end': end,
+            'minutes': int((end - start).total_seconds() // 60),
+            'relative_day': {-1: 'Ayer', 0: 'Hoy', 1: 'Mañana'}.get(days, ''),
+            'service_color': (service and service.color) or '#64748b',
+            'is_me': bool(appointment.professional and appointment.professional.user_id == user.pk),
+            'creator': creator,
+            'phone': phone,
+        }
 
 
 class AgentConfigView(APIView):

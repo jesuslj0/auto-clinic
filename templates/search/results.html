@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load patient_extras %}
 {% load appointment_extras %}
 
 {% block title %}Búsqueda · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
@@ -33,7 +34,7 @@
                     <div>
                         <p class="text-base font-semibold text-content">{{ patient }}</p>
                         <p class="mt-1 text-sm text-content-subtle">
-                            {{ patient.email|default:"Sin email" }}{% if patient.phone %} · {{ patient.phone }}{% endif %}
+                            {% if patient.phone %}<span class="whitespace-nowrap font-medium tabular-nums text-content-muted">{{ patient.phone|local_phone }}</span> · {% endif %}{{ patient.email|default:"Sin email" }}
                         </p>
                     </div>
                     <svg class="h-5 w-5 text-content-faint" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
