@@ -7,7 +7,7 @@ from patients.models import Guardian, Patient, PatientGuardian
 class PatientAdmin(admin.ModelAdmin):
     list_display = ('first_name', 'last_name', 'clinic', 'phone', 'email')
     search_fields = ('first_name', 'last_name', 'email', 'phone')
-    list_filter = ('clinic',)
+    list_filter = ('clinic', 'whatsapp_reminders_enabled', 'whatsapp_messages_enabled')
 
 
 class PatientGuardianInline(admin.TabularInline):

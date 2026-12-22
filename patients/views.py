@@ -7,7 +7,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.db.models import Case, Count, F, IntegerField, Max, Min, OuterRef, Prefetch, Q, Subquery, Sum, When
 from django.db.models.functions import Coalesce
-from django.http import Http404, HttpResponseRedirect
+from django.http import Http404, HttpResponseBadRequest, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect
 from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
@@ -1668,6 +1668,31 @@ class PatientRestoreView(PatientScopedMixin, ClinicAdminRequiredMixin, View):
         patient = get_object_or_404(self.get_queryset(), pk=id)
         patient.restore()
         messages.success(request, f'Ficha de {patient} restaurada.')
+        return redirect('patients:detail', id=patient.pk)
+
+
+class PatientWhatsAppPreferenceView(PatientScopedMixin, LoginRequiredMixin, View):
+    """Activa o desactiva lo que el paciente recibe por plantilla. Staff y admins, solo POST.
+
+    Con `save()`, así que queda en `ChangeLog` quién lo cambió y cuándo.
+    """
+
+    FIELDS = {
+        'reminders': ('whatsapp_reminders_enabled', 'Recordatorios y avisos de cita'),
+        'messages': ('whatsapp_messages_enabled', 'Otros mensajes por plantilla'),
+    }
+
+    def post(self, request, id):
+        patient = get_object_or_404(self.get_queryset(), pk=id)
+        preference = self.FIELDS.get(request.POST.get('preference'))
+        enabled = request.POST.get('enabled')
+        if preference is None or enabled not in ('0', '1'):
+            return HttpResponseBadRequest('Preferencia no válida.')
+        field, label = preference
+        setattr(patient, field, enabled == '1')
+        patient.save(update_fields=[field, 'updated_at'])
+        state = 'activados' if enabled == '1' else 'desactivados'
+        messages.success(request, f'{label}: {state} para {patient}.')
         return redirect('patients:detail', id=patient.pk)
 
 

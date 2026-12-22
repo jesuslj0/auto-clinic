@@ -347,6 +347,11 @@ def _send_free_text(*, session, body, sender, raw=None) -> ChatMessage:
 #: seguidos, y con textos larguísimos.
 TEMPLATE_PARAM_MAX_LENGTH = 200
 
+#: El personal lo lee al intentar mandar una plantilla a quien dijo que no.
+TEMPLATES_OPTED_OUT = (
+    'El paciente no quiere recibir mensajes por plantilla de WhatsApp (se cambia en su ficha).'
+)
+
 
 def _send_template(*, session, template, params, sender, extra_raw=None) -> ChatMessage:
     """Núcleo común del envío de una plantilla: valida, registra, envía y sella el resultado.
@@ -431,7 +436,10 @@ def send_staff_template(*, session: ConversationSession, template: WhatsAppTempl
     directo a la Cloud API, sin n8n, y el mensaje queda registrado salga o no
     (`failed` con el motivo). En el hilo se guarda el texto ya rellenado, tal
     como lo lee el paciente, y en `raw` qué plantilla y qué valores fueron.
+    Si el paciente del hilo no quiere mensajes por plantilla, no se manda nada.
     """
+    if session.patient is not None and not session.patient.whatsapp_messages_enabled:
+        raise ValueError(TEMPLATES_OPTED_OUT)
     return _send_template(
         session=session, template=template, params=params, sender=ChatMessage.Sender.STAFF
     )
@@ -460,6 +468,8 @@ def sendable_templates(session: ConversationSession | None) -> list[dict]:
     consulta nada.
     """
     if session is None or session.clinic_id is None or session.can_send_free_text:
+        return []
+    if session.patient is not None and not session.patient.whatsapp_messages_enabled:
         return []
     templates = session.clinic.whatsapp_templates.filter(status=WhatsAppTemplate.Status.APPROVED)
     return [

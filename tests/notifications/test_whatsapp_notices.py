@@ -636,9 +636,11 @@ class TestMarkingTheTemplate:
             'Aviso de cita confirmada': 'off',
             'Aviso de cambio de cita': 'off',
             'Aviso de cita cancelada': 'on',
-            'Envío de factura': 'off',
-            'Inicio de conversación': 'off',
         }
+        staff = client.get(reverse('agent_settings:templates')).context['staff_uses']
+        assert [u['name'] for u in staff] == [
+            'Envío de factura', 'Inicio de conversación', 'Envío de cuestionario',
+        ]
 
     def test_each_automatic_message_has_its_own_icon(self, client, admin_user):
         client.force_login(admin_user)

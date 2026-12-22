@@ -466,6 +466,7 @@ class PatientInvoiceDetailView(
                 # Ventana cerrada o conversación sin abrir: sale con la plantilla de la clínica, si la hay.
                 chat_template = (
                     chat_state in ('closed', 'never_wrote')
+                    and invoice.patient.whatsapp_messages_enabled
                     and has_whatsapp(invoice.clinic)
                     and active_template(invoice.clinic, WhatsAppTemplate.Purpose.INVOICE_SHARE) is not None
                 )

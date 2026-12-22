@@ -1,0 +1,13 @@
+{% comment %}
+Qué quiere recibir el paciente por WhatsApp con plantilla. El personal le pregunta y
+lo marca aquí. Cada interruptor es su propio formulario POST (sin JavaScript) y manda
+el valor que se quiere dejar, no «invertir»: un doble envío no lo deshace.
+{% endcomment %}
+<section class="mt-6 border-t border-line pt-6" aria-labelledby="whatsapp-preferences-title">
+    <h4 id="whatsapp-preferences-title" class="text-sm font-semibold text-content">Mensajes por WhatsApp</h4>
+    <p class="mt-1 text-xs text-content-subtle">Pregunta al paciente antes de cambiarlo.</p>
+    <div class="mt-3 space-y-3">
+        {% include 'patients/_whatsapp_switch.html' with preference='reminders' enabled=patient.whatsapp_reminders_enabled label='Recordatorios y avisos de cita' help='Recordatorio de 24 h y avisos de cita confirmada, cambiada o cancelada.' %}
+        {% include 'patients/_whatsapp_switch.html' with preference='messages' enabled=patient.whatsapp_messages_enabled label='Otros mensajes por plantilla' help='Facturas, cuestionarios, inicio de conversación y plantillas enviadas desde el chat.' %}
+    </div>
+</section>

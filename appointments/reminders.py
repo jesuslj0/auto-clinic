@@ -65,4 +65,5 @@ def pending_reminder_queryset(queryset, kind='24h', *, now=None, window=None):
         scheduled_at__range=window,
         patient_confirmed_at__isnull=True,
         **pendiente_de_envio,
-    ).distinct()
+        # Quien ha dicho que no quiere recordatorios. Las citas sin ficha se quedan.
+    ).exclude(patient__whatsapp_reminders_enabled=False).distinct()

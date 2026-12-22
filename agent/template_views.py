@@ -15,7 +15,7 @@ from agent.forms import WhatsAppTemplateForm
 from agent.models import WhatsAppTemplate
 from agent.settings_views import AgentSettingsMixin
 from agent.whatsapp import WhatsAppError
-from agent.template_fields import default_map, fields_for
+from agent.template_fields import default_map, fields_for, missing_required
 
 Status = WhatsAppTemplate.Status
 Purpose = WhatsAppTemplate.Purpose
@@ -61,6 +61,13 @@ PURPOSE_COPY = {
         'hint': 'Un saludo breve y una invitación a responder: Meta suele revisarla como marketing.',
         'about': 'su ficha',
     },
+    Purpose.FORM_SHARE: {
+        'name': 'Envío de cuestionario',
+        'action': 'Usar como envío de cuestionario',
+        'when': 'cuando le envías su ficha y su ventana de 24 h está cerrada o aún no ha escrito',
+        'hint': 'Una variable tiene que llevar el enlace. No nombres enfermedades ni tratamientos en el texto.',
+        'about': 'su ficha y el enlace',
+    },
 }
 
 
@@ -82,6 +89,10 @@ class TemplateScopedMixin(AgentSettingsMixin):
             ),
             **extra,
         )
+
+
+#: Los que no salen solos: los manda una persona con un botón (`agent.outreach`).
+STAFF_PURPOSES = (Purpose.INVOICE_SHARE, Purpose.FORM_SHARE, Purpose.CONVERSATION_START)
 
 
 class TemplateListView(TemplateScopedMixin, View):
@@ -107,21 +118,23 @@ class TemplateListView(TemplateScopedMixin, View):
             if count or value in (Status.DRAFT, Status.PENDING, Status.APPROVED, Status.REJECTED):
                 filters.append({'value': value, 'label': label, 'count': count})
 
+        uses = self._uses(clinic)
         return self.render_tab(
             request,
             templates=templates,
             filters=filters,
             current_status=current,
             total=filters[0]['count'],
-            automatic_uses=self._automatic_uses(clinic),
+            automatic_uses=[u for u in uses if u['purpose'] not in STAFF_PURPOSES],
+            staff_uses=[u for u in uses if u['purpose'] in STAFF_PURPOSES],
             use_options=[
                 {'value': value, 'action': copy['action']} for value, copy in PURPOSE_COPY.items()
             ],
         )
 
     @staticmethod
-    def _automatic_uses(clinic):
-        """Estado de cada envío automático: sin plantilla marcada está apagado, y no se ve de otra forma."""
+    def _uses(clinic):
+        """Estado de cada envío con plantilla (automático o del personal): sin plantilla marcada está apagado, y no se ve de otra forma."""
         marked = {t.purpose: t for t in clinic.whatsapp_templates.exclude(purpose='')}
         uses = []
         for value, copy in PURPOSE_COPY.items():
@@ -306,6 +319,10 @@ class TemplateReminderView(TemplateScopedMixin, View):
         chosen = {str(n): request.POST.get(f'field_{n}', '') for n in template.variables}
         if any(key not in allowed for key in chosen.values()):
             messages.error(request, 'Elige un dato para cada variable.')
+            return self._render(request, template, purpose, chosen)
+        problem = missing_required(purpose, chosen.values())
+        if problem:
+            messages.error(request, problem)
             return self._render(request, template, purpose, chosen)
 
         with transaction.atomic():

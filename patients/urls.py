@@ -26,6 +26,7 @@ from patients.history_views import (
 from patients.intake_views import PatientFormLinkCreateView, PatientFormLinkRevokeView
 from patients.views import (
     PatientStartConversationView,
+    PatientWhatsAppPreferenceView,
     PatientAlertsTabView,
     PatientArchiveView,
     PatientAnamnesisCreateView,
@@ -215,6 +216,12 @@ urlpatterns = [
         '<int:id>/iniciar-conversacion/',
         PatientStartConversationView.as_view(),
         name='start-conversation',
+    ),
+    # Qué quiere recibir el paciente por plantilla (lo marca el personal).
+    path(
+        '<int:id>/whatsapp/',
+        PatientWhatsAppPreferenceView.as_view(),
+        name='whatsapp-preference',
     ),
     path(
         '<int:id>/enviar-ficha/',

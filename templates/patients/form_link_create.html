@@ -10,8 +10,9 @@ Dos estados (`result`):
                  solo queda su hash. Por eso la respuesta al POST es esta página y no un
                  redirect. Dice si salió por WhatsApp o, si no pudo, que hay que copiarlo.
 
-`chat_state` (de `agent.services.patient_chat_access`) decide si se manda solo: únicamente
-con la ventana de 24 h abierta, porque fuera de ella WhatsApp solo admite plantillas.
+`chat_state` (de `agent.services.patient_chat_access`) decide cómo se manda: texto libre con
+la ventana de 24 h abierta; fuera de ella, `by_template` (plantilla «envío de cuestionario»)
+o, si no se puede, `template_blocker` dice por qué y se copia a mano.
 
 POST clásico con CSRF. Sin HTMX ni API (capa clínica).
 {% endcomment %}
@@ -57,6 +58,7 @@ POST clásico con CSRF. Sin HTMX ni API (capa clínica).
                 {% else %}
                 Han pasado más de 24 horas desde el último mensaje del paciente: WhatsApp ya no permite enviarle texto libre.
                 {% endif %}
+                {% if template_blocker and not send_error %}<span class="block pt-1">{{ template_blocker }}</span>{% endif %}
                 <span class="block pt-1">Copia el enlace y mándaselo por otro medio.</span>
             </div>
             {% endif %}
@@ -136,10 +138,10 @@ POST clásico con CSRF. Sin HTMX ni API (capa clínica).
             <p class="text-sm text-content-muted">Se enviará ahora mismo por el chat de WhatsApp del paciente.</p>
             {% elif chat_state == 'no_phone' %}
             <p class="text-sm text-content-muted">La ficha no tiene teléfono: se creará el enlace para que lo copies y lo mandes tú.</p>
-            {% elif chat_state == 'never_wrote' %}
-            <p class="text-sm text-content-muted">El paciente nunca ha escrito por WhatsApp, así que no se puede enviar solo: se creará el enlace para que lo copies y lo mandes tú.</p>
+            {% elif by_template %}
+            <p class="text-sm text-content-muted">{% if chat_state == 'never_wrote' %}El paciente nunca ha escrito por WhatsApp{% else %}La ventana de 24 h de WhatsApp está cerrada{% endif %}: se enviará ahora con la plantilla de envío de cuestionario (mensaje de pago de WhatsApp).</p>
             {% else %}
-            <p class="text-sm text-content-muted">La ventana de 24 h de WhatsApp está cerrada: se creará el enlace para que lo copies y lo mandes tú.</p>
+            <p class="text-sm text-content-muted">{% if chat_state == 'never_wrote' %}El paciente nunca ha escrito por WhatsApp.{% else %}La ventana de 24 h de WhatsApp está cerrada.{% endif %} {{ template_blocker }} Se creará el enlace para que lo copies y lo mandes tú.</p>
             {% endif %}
             <p class="text-xs text-content-faint">El enlace es personal, de un solo uso y caduca solo. Crear uno nuevo anula el anterior.</p>
         </section>
@@ -148,7 +150,7 @@ POST clásico con CSRF. Sin HTMX ni API (capa clínica).
             <a href="{{ cancel_url }}" class="btn-secondary">Cancelar</a>
             {# Una sola pulsación: cada envío emite un enlace nuevo y anula el anterior. #}
             <button type="submit" class="btn-primary" :disabled="sending">
-                {% if chat_state == 'open' %}Crear y enviar{% else %}Crear enlace{% endif %}
+                {% if chat_state == 'open' or by_template %}Crear y enviar{% else %}Crear enlace{% endif %}
             </button>
         </div>
     </form>

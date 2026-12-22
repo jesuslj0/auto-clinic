@@ -610,6 +610,7 @@ class WhatsAppTemplate(models.Model):
         BOOKING_CANCELLED = 'booking_cancelled', 'Aviso de cita cancelada'
         INVOICE_SHARE = 'invoice_share', 'Envío de factura'
         CONVERSATION_START = 'conversation_start', 'Inicio de conversación'
+        FORM_SHARE = 'form_share', 'Envío de cuestionario'
 
     HEADER_MAX_LENGTH = 60
     BODY_MAX_LENGTH = 1024
@@ -652,7 +653,7 @@ class WhatsAppTemplate(models.Model):
         default=dict,
         blank=True,
         help_text='Para el envío automático: qué dato va en cada {{n}} (claves de appointments.reminder_fields '
-                  'para citas, de agent.template_fields para factura e inicio de conversación).',
+                  'para citas, de agent.template_fields para factura, cuestionario e inicio de conversación).',
     )
     status = models.CharField('estado', max_length=10, choices=Status.choices, default=Status.DRAFT)
     rejection_reason = models.CharField('motivo del rechazo', max_length=255, blank=True)
@@ -754,13 +755,14 @@ class WhatsAppTemplate(models.Model):
 
     def reminder_map_problem(self):
         """Por qué el mapeo de variables no sirve para enviar, o '' si está completo."""
-        from agent.template_fields import valid_keys
+        from agent.template_fields import missing_required, valid_keys
 
         keys = valid_keys(self.purpose)
         for number in self.variables:
             if (self.variable_map or {}).get(str(number)) not in keys:
                 return f'Falta elegir qué dato va en {{{{{number}}}}}.'
-        return ''
+        chosen = [self.variable_map[str(number)] for number in self.variables]
+        return missing_required(self.purpose, chosen)
 
     @property
     def is_sendable(self):

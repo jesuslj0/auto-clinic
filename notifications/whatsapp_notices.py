@@ -42,7 +42,7 @@ from agent.services import get_or_create_session, record_unsent_template, send_a
 from agent.whatsapp import WhatsAppError
 from appointments.models import Appointment
 from appointments.reminder_fields import MissingReminderField, resolve_values
-from notifications.whatsapp_reminders import MAX_ATTEMPTS, reminder_phone
+from notifications.whatsapp_reminders import MAX_ATTEMPTS, reminder_phone, reminders_opted_out
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +116,8 @@ def notice_blocker(appointment, kind):
         return f'La clínica no tiene activo el «{label.lower()}» (Agente → Plantillas).'
     if not reminder_phone(appointment):
         return 'La cita no tiene teléfono de contacto.'
+    if reminders_opted_out(appointment):
+        return 'El paciente no quiere recibir avisos de cita por WhatsApp (se cambia en su ficha).'
     return ''
 
 
@@ -145,7 +147,7 @@ def send_notice(appointment_id, kind, event_id, scheduled_at, previous_at=None):
     `sent`, `failed` (Meta lo rechazó; se reintenta), `locked` (otro worker tiene
     la cita; se reintenta), `missing_data` (a la cita le falta un dato de la
     plantilla), `duplicate` (ese evento ya salió), `stale` (la cita cambió desde
-    entonces o ya pasó), `no_template`, `no_phone`, `gave_up`, `gone`.
+    entonces o ya pasó), `opted_out`, `no_template`, `no_phone`, `gave_up`, `gone`.
     """
     purpose, label = NOTICES[kind]
     scheduled_at = datetime.fromisoformat(scheduled_at)
@@ -167,6 +169,8 @@ def send_notice(appointment_id, kind, event_id, scheduled_at, previous_at=None):
 
         if not _still_true(appointment, kind, scheduled_at):
             return 'stale'
+        if reminders_opted_out(appointment):
+            return 'opted_out'
 
         clinic = appointment.clinic
         template = _template_for(clinic, purpose)

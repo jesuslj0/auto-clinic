@@ -71,12 +71,19 @@ plantillas enviables (`send_templates`) las calcula la vista.
                 {% if session.last_interaction %}Han pasado más de 24 horas desde el último mensaje del paciente{% else %}Este paciente todavía no ha escrito{% endif %}
             </p>
             <ul class="mt-1.5 space-y-0.5 text-xs text-content-muted">
-                <li><span class="font-semibold text-success">Puedes enviar:</span> una plantilla aprobada por Meta.</li>
+                {% if not session.patient or session.patient.whatsapp_messages_enabled %}<li><span class="font-semibold text-success">Puedes enviar:</span> una plantilla aprobada por Meta.</li>{% endif %}
                 <li><span class="font-semibold text-danger">No puedes enviar:</span> texto libre, imágenes ni audios, hasta que el paciente vuelva a escribir.</li>
             </ul>
         </div>
 
-        {% if send_templates %}
+        {% if session.patient and not session.patient.whatsapp_messages_enabled %}
+        <div class="rounded-2xl bg-muted px-4 py-3 text-center ring-1 ring-line">
+            <p class="text-xs font-medium text-content-muted">Este paciente no quiere recibir mensajes por plantilla.</p>
+            <p class="mt-1 text-xs text-content-subtle">
+                <a href="{% url 'patients:detail' session.patient.pk %}" class="font-medium text-brand-fg hover:underline">Cambiarlo en su ficha</a> si te ha dicho que sí.
+            </p>
+        </div>
+        {% elif send_templates %}
         {{ send_templates|json_script:"send-templates-data" }}
         <form method="post" action="{% url 'agent:chat-send-template' session.id %}"
               x-data="chatTemplatePicker(JSON.parse(document.getElementById('send-templates-data').textContent))"

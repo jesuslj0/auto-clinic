@@ -407,6 +407,7 @@ ENTITIES: tuple[Entity, ...] = (
         fields=(
             'id', 'first_name', 'last_name', 'email', 'phone', 'date_of_birth', 'tax_id',
             'address', 'postal_code', 'city', 'notes', 'photo', 'archived_at',
+            'whatsapp_reminders_enabled', 'whatsapp_messages_enabled',
             *_timestamps(),
         ),
         clinic_only=('clinic_id', 'archived_by_id'),

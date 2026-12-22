@@ -1,0 +1,23 @@
+{% comment %}Un envío con plantilla y su estado. `use` viene de `TemplateListView`; `on_label` y `off_label`
+dicen cómo se llama estar o no configurado (no es lo mismo un envío solo que un botón).{% endcomment %}
+            <li class="flex items-center justify-between gap-3 rounded-xl bg-muted px-3.5 py-2.5 text-sm">
+                <span class="flex min-w-0 items-center gap-3">
+                    {# Un color por tipo de mensaje; atenuado si ese mensaje no se está enviando #}
+                    <span class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg ring-1 {% if use.state != 'on' %}opacity-50 {% endif %}{% if use.purpose == 'booking_confirmed' %}bg-success-soft text-success ring-success-line{% elif use.purpose == 'booking_changed' %}bg-info-soft text-info ring-info-line{% elif use.purpose == 'booking_cancelled' %}bg-danger-soft text-danger ring-danger-line{% elif use.purpose == 'invoice_share' %}bg-warning-soft text-warning ring-warning-line{% elif use.purpose == 'form_share' %}bg-info-soft text-info ring-info-line{% elif use.purpose == 'conversation_start' %}bg-brand-soft text-brand-fg ring-brand-line{% else %}bg-accent-soft text-accent-fg ring-accent-line{% endif %}">
+                        {% include 'agent/settings/_purpose_icon.html' with purpose=use.purpose classes='h-5 w-5' %}
+                    </span>
+                    <span class="min-w-0">
+                        <span class="block font-medium text-content">{{ use.name }}</span>
+                        <span class="block truncate text-xs text-content-subtle">
+                            {% if use.template %}{{ use.template.name }}{% else %}Sin plantilla{% endif %}
+                        </span>
+                    </span>
+                </span>
+                {% if use.state == 'on' %}
+                <span class="flex-shrink-0 rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-semibold text-success ring-1 ring-success-line">{{ on_label }}</span>
+                {% elif use.state == 'blocked' %}
+                <span class="flex-shrink-0 rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-semibold text-warning ring-1 ring-warning-line">No se envía</span>
+                {% else %}
+                <span class="flex-shrink-0 rounded-full bg-muted-strong px-2.5 py-0.5 text-xs font-semibold text-content-muted ring-1 ring-line-strong">{{ off_label }}</span>
+                {% endif %}
+            </li>

@@ -225,8 +225,10 @@ touching it — see `clinical/README.md` for the full picture:
   `unsafe-inline`): never make `templates/intake/` extend `base.html` or include
   `_head_theme.html` (Google Fonts / CDNs would leak the patient's IP). The privacy
   notice (`_privacy_notice.html`) is a starting draft for the clinic's lawyer; bump
-  `PRIVACY_NOTICE_VERSION` when it changes. Outside the 24 h window nothing is sent
-  (no template yet): the link is handed over to copy.
+  `PRIVACY_NOTICE_VERSION` when it changes. With the 24 h window
+  open the link goes as free text; closed (or never wrote) it goes with the clinic's «envío de cuestionario»
+  template (`Purpose.FORM_SHARE`, `agent.outreach.send_form_template()`, a paid send, respects
+  `whatsapp_messages_enabled`); with no template marked it is handed over to copy.
 - **Off-limits to the n8n token.** This layer has **no REST API** on purpose, so
   the agent's `Api-Key` cannot reach clinical data. `Visit` links *to*
   `Appointment`, never the reverse. The HTTP surface is session-only: the
@@ -658,7 +660,8 @@ state Meta gave each one: `draft` → `pending` → `approved` / `rejected` (als
   Without it the tab still lets staff draft templates.
 - Registered in the audit trail. No REST API, nothing n8n can reach.
 
-**Two more automatic uses, started by staff (not by a clock or an appointment):** `invoice_share`
+**Three uses started by staff (not automatic; the Plantillas tab lists them apart, «Mensajes que envía el equipo»):** `form_share`
+(«Envío de cuestionario», the patient-form link; its map must include `form_link`, see the patient form above), `invoice_share`
 («Envío de factura») and `conversation_start` («Inicio de conversación»), marked in the same «Usar como…» flow and with
 the same switch (no template marked = that send does not exist; the panel says so). Their variable data are a closed
 list per use in `agent/template_fields.py` (patient/clinic name, clinic phone/address; invoice number, link, link
@@ -859,6 +862,15 @@ n8n. **Every reminder goes through Django**: the old n8n flows (`WA-Reminder-24h
 - Pending: the 3 h follow-up, to be built in Django (not in n8n); outside the window it also
   needs a template. The email tasks `dispatch_*_reminders` stay out
   of the schedule on purpose.
+
+**Preferencias de WhatsApp por paciente.** `Patient.whatsapp_reminders_enabled` (recordatorio de 24 h y avisos
+de cita) y `whatsapp_messages_enabled` (factura, cuestionario, inicio de conversación y plantillas enviadas desde el chat). Los
+marca el personal en la pestaña Perfil (`patients:whatsapp-preference`, POST con el valor deseado) tras preguntar al
+paciente; **activados mientras no diga que no** (decidido el 2026-12-22). Solo afectan a plantillas: el texto libre
+dentro de la ventana de 24 h no cambia. Se comprueban al enviar (`reminders_opted_out()`, `send_staff_template()`,
+`agent/outreach.py`), no solo en pantalla: **toda vía nueva de plantilla tiene que mirarlos**. Una cita sin ficha
+respeta la ficha que tenga el teléfono que recibiría el mensaje. Auditados en `ChangeLog`, en la exportación y
+**fuera de la API** (fase 2, pendiente: que el agente lo pregunte). Tests: `tests/patients/test_whatsapp_preferences.py`.
 
 **Appointment notices by WhatsApp (`notifications/whatsapp_notices.py`).** Confirmed, changed
 and cancelled, sent by Django with an approved template, one per purpose and clinic

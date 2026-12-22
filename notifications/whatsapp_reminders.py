@@ -31,6 +31,7 @@ from agent.whatsapp import WhatsAppError
 from appointments.models import Appointment
 from appointments.reminder_fields import MissingReminderField, resolve_values
 from appointments.reminders import pending_reminder_queryset
+from patients.models import Patient
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,20 @@ def reminder_phone(appointment):
     if appointment.patient_id and appointment.patient.phone and not appointment.booked_for_other:
         return appointment.patient.phone
     return appointment.patient_phone
+
+
+def reminders_opted_out(appointment) -> bool:
+    """Si por preferencia del paciente no se le manda nada automático de esta cita.
+
+    Con ficha manda la ficha. Sin ella (primera visita, cita pedida para un familiar)
+    el mensaje va a `patient_phone`: se respeta la ficha que tenga ese número.
+    """
+    if appointment.patient_id:
+        return not appointment.patient.whatsapp_reminders_enabled
+    phone = reminder_phone(appointment)
+    return bool(phone) and Patient.objects.filter(
+        clinic_id=appointment.clinic_id, phone=phone, whatsapp_reminders_enabled=False,
+    ).exists()
 
 
 def _template_for(clinic, cache):
@@ -87,8 +102,8 @@ def send_reminder(appointment_id, templates=None):
     """Manda el recordatorio de 24 h de una cita. Devuelve qué pasó, en una palabra.
 
     `sent`, `failed`, `missing_data` (a la cita le falta un dato de la plantilla),
-    `skipped` (otro worker la tiene, o ya está enviada), `no_template`, `no_phone`,
-    `gave_up`.
+    `skipped` (otro worker la tiene, o ya está enviada), `opted_out` (el paciente no
+    quiere recordatorios), `no_template`, `no_phone`, `gave_up`.
     """
     templates = {} if templates is None else templates
 
@@ -106,6 +121,9 @@ def send_reminder(appointment_id, templates=None):
         )
         if appointment is None:
             return 'skipped'
+        # Se mira aquí y no solo en la consulta: pudo desmarcarse entre medias.
+        if reminders_opted_out(appointment):
+            return 'opted_out'
 
         clinic = appointment.clinic
         template = _template_for(clinic, templates)

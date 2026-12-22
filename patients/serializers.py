@@ -19,7 +19,11 @@ class PatientSerializer(ClinicScopedSerializerMixin, serializers.ModelSerializer
         # sirve por sesión, firmada y con `AccessLog` (`patients:photo`).
         # `tax_id` y la dirección (`address`, `postal_code`, `city`) también: son datos de facturación que el agente no
         # necesita, y lo que no necesita no lo puede filtrar ni escribir.
-        exclude = ("photo", "tax_id", "address", "postal_code", "city")
+        # Las preferencias de WhatsApp tampoco: de momento solo las marca el personal.
+        exclude = (
+            "photo", "tax_id", "address", "postal_code", "city",
+            "whatsapp_reminders_enabled", "whatsapp_messages_enabled",
+        )
         read_only_fields = ("created_at", "updated_at")
 
     def create(self, validated_data):

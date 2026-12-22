@@ -26,6 +26,14 @@ class Patient(TimeStampedModel):
     postal_code = models.CharField('código postal', max_length=10, blank=True)
     city = models.CharField('ciudad', max_length=100, blank=True)
     notes = models.TextField(blank=True)
+    # Lo que el paciente ha dicho que quiere recibir por WhatsApp con plantilla (lo
+    # marca el personal desde la ficha). Activados mientras no diga que no.
+    whatsapp_reminders_enabled = models.BooleanField(
+        'recordatorios y avisos de cita por WhatsApp', default=True,
+    )
+    whatsapp_messages_enabled = models.BooleanField(
+        'otros mensajes por plantilla de WhatsApp', default=True,
+    )
     # Foto de perfil, en el bucket PRIVADO (ver `patients/photos.py`): se guarda
     # la clave del objeto y se sirve solo firmada. No sale por la API.
     photo = models.FileField(
