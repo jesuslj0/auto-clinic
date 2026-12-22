@@ -289,10 +289,10 @@ class TestUrgentNeverMuted:
 
     def test_preferences_page_locks_it_and_ignores_attempts_to_change_it(self, client, staff_user):
         client.force_login(staff_user)
-        html = client.get('/notificaciones/preferencias/').content.decode()
+        html = client.get('/cuenta/notificaciones/').content.decode()
         assert 'no se puede desactivar' in html
 
-        client.post('/notificaciones/preferencias/', {})  # todo desmarcado
+        client.post('/cuenta/notificaciones/', {})  # todo desmarcado
         assert not NotificationPreference.objects.filter(user=staff_user, kind='handoff_requested').exists()
 
     def test_push_ignores_the_preference(self, clinic_a, staff_user):

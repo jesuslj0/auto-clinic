@@ -76,7 +76,7 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
                 'agent.context_processors.chat_unread',
                 'notifications.context_processors.notification_unread',
-                'core.context_processors.topbar_greeting',
+                'core.context_processors.topbar',
             ],
         },
     }

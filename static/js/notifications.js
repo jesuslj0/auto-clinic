@@ -164,3 +164,29 @@
         },
     };
 })();
+
+// «Notificaciones en este dispositivo» (Mi cuenta → Notificaciones). Aquí y no en la
+// plantilla: la pestaña puede llegar por htmx, cuando `alpine:init` ya ha pasado.
+document.addEventListener('alpine:init', () => {
+    Alpine.data('pushDevice', (cfg) => ({
+        supported: !!(window.acPush && window.acPush.supported()),
+        active: false,
+        busy: false,
+        message: '',
+        async init() {
+            if (this.supported) this.active = !!(await window.acPush.current());
+        },
+        async enable() {
+            this.busy = true; this.message = '';
+            try { await window.acPush.enable(cfg.key, cfg.subscribeUrl); this.active = true; this.message = 'Notificaciones activadas.'; }
+            catch (e) { this.message = e.message === 'denied' ? 'Has bloqueado los permisos en el navegador.' : 'No se pudo activar.'; }
+            this.busy = false;
+        },
+        async disable() {
+            this.busy = true; this.message = '';
+            try { await window.acPush.disable(cfg.unsubscribeUrl); this.active = false; this.message = 'Notificaciones desactivadas.'; }
+            catch (e) { this.message = 'No se pudo desactivar.'; }
+            this.busy = false;
+        },
+    }));
+});

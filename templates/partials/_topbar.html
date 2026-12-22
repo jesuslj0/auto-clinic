@@ -21,7 +21,7 @@ buscador. Con sitio de sobra el buscador queda centrado (28 rem y laterales igua
 poco, se desplaza. El saludo tiene una columna que no baja de `12rem` (incluye el margen interior del enlace, para que las esquinas redondeadas no corten las letras) (cabe «Miércoles, 30 de
 septiembre»), así que se ve desde `lg`; el buscador es quien cede. Nunca sobrepasa su columna (`max-w-full` + `overflow-hidden`, para que se recorte con «…»). Buscador y
 acciones llevan su columna fijada (`lg:col-start-2/3`): si no, al ocultarse el saludo se correrían una columna. El nombre del
-perfil solo se escribe donde cabe: en tablet (`md`) y en pantallas muy anchas (`2xl`); entre
+perfil solo se escribe donde cabe: en tablet (`md`) y desde `xl`; entre
 medias queda el avatar. Por debajo de `lg` sigue siendo una fila flex: menú,
 buscador y acciones, sin saludo (no cabe).{% endcomment %}
 <div class="relative border-b border-line bg-surface lg:pointer-events-none lg:border-0 lg:bg-transparent lg:pt-3">
@@ -50,17 +50,20 @@ buscador y acciones, sin saludo (no cabe).{% endcomment %}
             {% endif %}
         </button>
 
-        {% comment %}Saludo y fecha (solo escritorio, `lg`). Vienen de
-        `core.context_processors.topbar_greeting`; antes iban bajo el título del Panel.
+        {% comment %}Saludo y fecha (solo escritorio, `lg`). Vienen ya montados de
+        `core.context_processors.topbar`, según lo que cada uno elija en «Mi cuenta →
+        Personalización» (cualquiera de los dos puede faltar).
         Llevan al Panel, que es «el inicio»: desde cualquier página, un clic en el
         saludo vuelve a él. `justify-self-start` para que la zona pulsable sea solo el
         texto y no toda la columna.{% endcomment %}
+        {% if topbar.greeting or topbar.date %}
         <a href="{% url 'core:dashboard' %}"
            class="group hidden min-w-0 max-w-full justify-self-start overflow-hidden rounded-xl px-2 py-0.5 leading-tight transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 lg:block"
            title="Ir al Panel">
-            <span class="block truncate text-sm font-semibold text-content transition group-hover:text-brand-fg">{{ topbar_greeting }}{% if request.user.first_name %}, {{ request.user.first_name }}{% endif %}</span>
-            <span class="block truncate text-xs text-content-subtle">{{ topbar_today|date:"l, j \d\e F"|capfirst }}</span>
+            {% if topbar.greeting %}<span class="block truncate text-sm font-semibold text-content transition group-hover:text-brand-fg">{{ topbar.greeting }}</span>{% endif %}
+            {% if topbar.date %}<span class="block truncate {% if topbar.greeting %}text-xs text-content-subtle{% else %}text-sm font-medium text-content-muted{% endif %}">{{ topbar.date }}</span>{% endif %}
         </a>
+        {% endif %}
 
         {% comment %}Buscador de pacientes. Con ancho tope (`max-w-md`); en móvil el
         contenedor `flex-1` se queda el hueco libre y empuja campana y perfil a la
@@ -208,31 +211,40 @@ buscador y acciones, sin saludo (no cabe).{% endcomment %}
         </div>
         {% endif %}
 
+        {% if topbar.profile != 'hidden' %}
         <!-- Separador -->
         <div class="h-6 w-px flex-shrink-0 bg-line sm:h-8" aria-hidden="true"></div>
 
         {% comment %}Perfil del usuario. Un solo destino para todos: «Mi cuenta»
         reúne los datos de acceso, la ficha profesional y el horario, así que ya
-        no hay que decidir a dónde mandar a quien no tiene ficha.{% endcomment %}
+        no hay que decidir a dónde mandar a quien no tiene ficha.
+
+        Qué se enseña lo elige cada uno (`PanelPreference.profile`). «Solo nombre» deja
+        la foto donde el texto no cabe (móvil, y escritorio por debajo de `xl`): si no,
+        ahí no quedaría nada que pulsar.{% endcomment %}
         <a href="{% url 'core:account' %}"
            class="flex flex-shrink-0 items-center gap-3 rounded-xl transition hover:opacity-80"
            title="Ver mi cuenta">
             {% if professional.photo %}
-                <img src="{{ professional.photo.url }}" alt="Foto de perfil" class="h-8 w-8 flex-shrink-0 rounded-xl object-cover ring-2 sm:h-9 sm:w-9 ring-brand-line">
+                <img src="{{ professional.photo.url }}" alt="Foto de perfil" class="h-8 w-8 flex-shrink-0 rounded-xl object-cover ring-2 sm:h-9 sm:w-9 ring-brand-line{% if topbar.profile == 'name' %} md:hidden lg:block xl:hidden{% endif %}">
             {% else %}
-                <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-brand-gradient text-sm sm:h-9 sm:w-9 font-semibold text-white shadow-glow">
+                <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-brand-gradient text-sm sm:h-9 sm:w-9 font-semibold text-white shadow-glow{% if topbar.profile == 'name' %} md:hidden lg:flex xl:hidden{% endif %}">
                     {{ request.user.get_full_name|default:request.user.email|make_list|first|upper }}
                 </span>
             {% endif %}
-            <div class="hidden min-w-0 max-w-[12rem] leading-tight md:block lg:hidden 2xl:block">
+            {% if topbar.profile != 'photo' %}
+            <div class="hidden min-w-0 max-w-[12rem] leading-tight md:block lg:hidden xl:block">
                 <p class="truncate text-sm font-semibold text-content">{{ request.user.get_full_name|default:request.user.email }}</p>
-                {% if professional %}
+                {% if topbar.profile != 'full' %}
+                {% elif professional %}
                     <p class="truncate text-xs font-medium text-brand-fg">{{ professional.get_professional_type_display }}</p>
                 {% else %}
                     <p class="truncate text-xs text-content-subtle">{{ request.user.get_role_display|default:"Personal" }}</p>
                 {% endif %}
             </div>
+            {% endif %}
         </a>
+        {% endif %}
         </div>
     </div>
     </div>

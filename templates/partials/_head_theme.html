@@ -1,7 +1,11 @@
 {% comment %}
-Sistema de diseño y tema (claro/oscuro). Lo incluyen todas las plantillas raíz:
+Sistema de diseño y tema: modo (claro/oscuro) y paleta (lila/azul). Lo incluyen todas las plantillas raíz:
 base.html, registration/login.html, 404.html y 500.html. No dupliques la
 configuración de Tailwind en ninguna otra parte: se edita aquí.
+
+Modo y paleta son independientes y se combinan: el modo es la clase `.dark` y la
+paleta el atributo `data-palette` de <html> (sin él, lila). Una paleta nueva es
+otro par de bloques de variables más su nombre en `PALETTES`.
 
 El tema no se implementa con variantes `dark:` en cada elemento, sino con una
 paleta semántica sobre variables CSS: una tarjeta es `bg-surface`, no
@@ -27,6 +31,16 @@ en modo oscuro.
         function stored() {
             try { return localStorage.getItem(KEY); } catch (e) { return null; }
         }
+        // Botones de «Mi cuenta → Personalización»: marcan la opción en uso.
+        function syncChoices() {
+            var theme = stored() === 'dark' || stored() === 'light' ? stored() : 'system';
+            document.querySelectorAll('[data-theme-set]').forEach(function (el) {
+                el.setAttribute('aria-pressed', String(el.getAttribute('data-theme-set') === theme));
+            });
+            document.querySelectorAll('[data-palette-set]').forEach(function (el) {
+                el.setAttribute('aria-pressed', String(el.getAttribute('data-palette-set') === storedPalette()));
+            });
+        }
         function syncButtons(dark) {
             document.querySelectorAll('[data-theme-toggle]').forEach(function (el) {
                 el.setAttribute('aria-pressed', dark ? 'true' : 'false');
@@ -37,16 +51,50 @@ en modo oscuro.
             syncButtons(dark);
         }
 
+        // Paleta de color, aparte del modo. El valor es el color de la barra del
+        // navegador; la primera es la de siempre y no necesita atributo.
+        var PALETTE_KEY = 'ac-palette';
+        var PALETTES = { lila: '#7c3aed', azul: '#2563eb' };
+        var DEFAULT_PALETTE = 'lila';
+
+        function storedPalette() {
+            var name = null;
+            try { name = localStorage.getItem(PALETTE_KEY); } catch (e) {}
+            return Object.prototype.hasOwnProperty.call(PALETTES, name) ? name : DEFAULT_PALETTE;
+        }
+        function applyPalette(name) {
+            if (name === DEFAULT_PALETTE) root.removeAttribute('data-palette');
+            else root.setAttribute('data-palette', name);
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', PALETTES[name]);
+        }
+        applyPalette(storedPalette());
+
+        window.acPalette = {
+            current: function () { return root.getAttribute('data-palette') || DEFAULT_PALETTE; },
+            set: function (name) {
+                if (!Object.prototype.hasOwnProperty.call(PALETTES, name)) return;
+                try { localStorage.setItem(PALETTE_KEY, name); } catch (e) {}
+                applyPalette(name);
+                syncChoices();
+            }
+        };
+
         // Sin elección previa manda el sistema operativo.
         apply(stored() ? stored() === 'dark' : prefersDark());
 
         window.acTheme = {
             isDark: function () { return root.classList.contains('dark'); },
-            toggle: function () {
-                var dark = !this.isDark();
-                try { localStorage.setItem(KEY, dark ? 'dark' : 'light'); } catch (e) {}
-                apply(dark);
-            }
+            // 'light', 'dark' o 'system' (olvida la elección y vuelve a seguir al sistema).
+            set: function (mode) {
+                try {
+                    if (mode === 'system') localStorage.removeItem(KEY);
+                    else localStorage.setItem(KEY, mode);
+                } catch (e) {}
+                apply(mode === 'system' ? prefersDark() : mode === 'dark');
+                syncChoices();
+            },
+            toggle: function () { this.set(this.isDark() ? 'light' : 'dark'); }
         };
 
         // Mientras el usuario no haya elegido, seguimos al sistema en vivo.
@@ -58,10 +106,17 @@ en modo oscuro.
         // y hay uno por cada sidebar (escritorio y móvil).
         document.addEventListener('click', function (e) {
             if (e.target.closest('[data-theme-toggle]')) window.acTheme.toggle();
+            var mode = e.target.closest('[data-theme-set]');
+            if (mode) window.acTheme.set(mode.getAttribute('data-theme-set'));
+            var palette = e.target.closest('[data-palette-set]');
+            if (palette) window.acPalette.set(palette.getAttribute('data-palette-set'));
         });
         document.addEventListener('DOMContentLoaded', function () {
             syncButtons(root.classList.contains('dark'));
+            syncChoices();
         });
+        // La pestaña de personalización también llega por htmx, sin recargar.
+        document.addEventListener('htmx:afterSwap', syncChoices);
     })();
 </script>
 
@@ -87,6 +142,29 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
         --c-content-muted: 51 65 85;
         --c-content-subtle: 100 116 139;
         --c-content-faint: 148 163 184;
+
+        /* Identidad de la paleta: igual en claro y en oscuro */
+        --c-brand-50: 245 243 255;
+        --c-brand-100: 237 233 254;
+        --c-brand-200: 221 214 254;
+        --c-brand-300: 196 181 253;
+        --c-brand-400: 167 139 250;
+        --c-brand-500: 139 92 246;
+        --c-brand-600: 124 58 237;
+        --c-brand-700: 109 40 217;
+        --c-brand-800: 91 33 182;
+        --c-brand-900: 76 29 149;
+        --c-brand-end: 232 121 166;
+        --c-accent-50: 253 243 248;
+        --c-accent-100: 251 230 240;
+        --c-accent-400: 240 166 200;
+        --c-accent-500: 232 121 166;
+        --c-accent-600: 212 98 143;
+        --c-tertiary-500: 91 33 182;
+        --c-tertiary-600: 76 29 149;
+        --c-tertiary-700: 59 21 119;
+        --brand-gradient: linear-gradient(135deg, rgb(var(--c-brand-600)) 0%, rgb(var(--c-brand-end)) 100%);
+        --login-gradient: linear-gradient(120deg, #1e0b45 0%, #3b1580 30%, #6d28d9 62%, #8f4fd8 85%, #b06ccf 100%);
 
         /* Marca aplicada (el violeta de identidad no cambia; sí cuál se usa) */
         --c-brand-fg: 124 58 237;
@@ -169,6 +247,91 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
         --brand-gradient-soft: linear-gradient(135deg, #342a58 0%, #4a2b52 100%);
     }
 
+    /* Paleta azul (`data-palette="azul"` en <html>). Es independiente del modo:
+       este bloque es su versión clara y el siguiente la oscura. Va después de
+       `.dark` porque empata con él en especificidad; por eso TODO lo que se fije
+       aquí y dependa del modo tiene que repetirse en el bloque oscuro.
+       El lila queda de acento: etiquetas sueltas y «modo humano». */
+    [data-palette="azul"] {
+        /* Identidad: igual en claro y en oscuro */
+        --c-brand-50: 239 246 255;
+        --c-brand-100: 219 234 254;
+        --c-brand-200: 191 219 254;
+        --c-brand-300: 147 197 253;
+        --c-brand-400: 96 165 250;
+        --c-brand-500: 59 130 246;
+        --c-brand-600: 37 99 235;
+        --c-brand-700: 29 78 216;
+        --c-brand-800: 30 64 175;
+        --c-brand-900: 30 58 138;
+        --c-brand-end: 14 165 233;
+        --c-accent-50: 245 243 255;
+        --c-accent-100: 237 233 254;
+        --c-accent-400: 167 139 250;
+        --c-accent-500: 139 92 246;
+        --c-accent-600: 124 58 237;
+        --c-tertiary-500: 124 58 237;
+        --c-tertiary-600: 109 40 217;
+        --c-tertiary-700: 91 33 182;
+        --brand-gradient: linear-gradient(135deg, rgb(var(--c-brand-600)) 0%, rgb(var(--c-brand-end)) 100%);
+        --login-gradient: linear-gradient(120deg, #071a3d 0%, #10357a 30%, #1d4ed8 62%, #2b83e0 85%, #4fb3e8 100%);
+
+        --c-canvas: 242 246 252;
+
+        --c-brand-fg: 37 99 235;
+        --c-brand-soft: 239 246 255;
+        --c-brand-soft-strong: 219 234 254;
+        --c-brand-line: 191 219 254;
+
+        --c-accent-fg: 91 33 182;
+        --c-accent-soft: 245 243 255;
+        --c-accent-line: 221 214 254;
+
+        /* «Info» se va al cian para no confundirse con la marca */
+        --c-info: 14 116 144;
+        --c-info-soft: 236 254 255;
+        --c-info-line: 165 243 252;
+
+        --shadow-soft: 0 12px 32px rgba(30, 58, 138, 0.10);
+        --shadow-sidebar: 4px 0 24px rgba(30, 58, 138, 0.10);
+        --shadow-glow: 0 8px 24px -6px rgba(37, 99, 235, 0.45);
+        --brand-gradient-soft: linear-gradient(135deg, #dbeafe 0%, #e0f2fe 100%);
+    }
+
+    .dark[data-palette="azul"] {
+        --c-canvas: 10 15 27;
+        --c-surface: 17 25 42;
+        --c-surface-raised: 24 35 57;
+        --c-muted: 24 35 57;
+        --c-muted-strong: 33 47 74;
+
+        --c-line: 37 51 79;
+        --c-line-strong: 51 68 101;
+
+        --c-content: 236 242 251;
+        --c-content-muted: 190 204 226;
+        --c-content-subtle: 139 156 185;
+        --c-content-faint: 107 124 154;
+
+        --c-brand-fg: 96 165 250;
+        --c-brand-soft: 21 38 70;
+        --c-brand-soft-strong: 27 48 88;
+        --c-brand-line: 41 70 122;
+
+        --c-accent-fg: 196 181 253;
+        --c-accent-soft: 42 35 74;
+        --c-accent-line: 70 59 117;
+
+        --c-info: 103 232 249;
+        --c-info-soft: 13 44 56;
+        --c-info-line: 24 78 96;
+
+        --shadow-soft: 0 12px 32px rgba(0, 0, 0, 0.45);
+        --shadow-sidebar: 4px 0 24px rgba(0, 0, 0, 0.45);
+        --shadow-glow: 0 8px 24px -6px rgba(37, 99, 235, 0.55);
+        --brand-gradient-soft: linear-gradient(135deg, #1b2a4a 0%, #173a52 100%);
+    }
+
     /* El CSS de Tailwind llega por CDN (asíncrono): sin esto el fondo parpadea
        en blanco hasta que compila. */
     html { background-color: rgb(var(--c-canvas)); }
@@ -193,41 +356,43 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
                     display: ['"Space Grotesk"', 'Inter', 'ui-sans-serif', 'sans-serif'],
                 },
                 colors: {
-                    // Marca: violeta moderno. Fija en ambos temas (es identidad).
+                    // Marca. Depende de la paleta (lila/azul), no del modo claro/oscuro.
                     brand: {
-                        50: '#f5f3ff',
-                        100: '#ede9fe',
-                        200: '#ddd6fe',
-                        300: '#c4b5fd',
-                        400: '#a78bfa',
-                        500: '#8b5cf6',
-                        600: '#7c3aed',
-                        700: '#6d28d9',
-                        800: '#5b21b6',
-                        900: '#4c1d95',
+                        50: 'rgb(var(--c-brand-50) / <alpha-value>)',
+                        100: 'rgb(var(--c-brand-100) / <alpha-value>)',
+                        200: 'rgb(var(--c-brand-200) / <alpha-value>)',
+                        300: 'rgb(var(--c-brand-300) / <alpha-value>)',
+                        400: 'rgb(var(--c-brand-400) / <alpha-value>)',
+                        500: 'rgb(var(--c-brand-500) / <alpha-value>)',
+                        600: 'rgb(var(--c-brand-600) / <alpha-value>)',
+                        700: 'rgb(var(--c-brand-700) / <alpha-value>)',
+                        800: 'rgb(var(--c-brand-800) / <alpha-value>)',
+                        900: 'rgb(var(--c-brand-900) / <alpha-value>)',
+                        // Final del degradado de marca
+                        end: 'rgb(var(--c-brand-end) / <alpha-value>)',
                         // Variantes dependientes del tema
                         fg: 'rgb(var(--c-brand-fg) / <alpha-value>)',
                         soft: 'rgb(var(--c-brand-soft) / <alpha-value>)',
                         'soft-strong': 'rgb(var(--c-brand-soft-strong) / <alpha-value>)',
                         line: 'rgb(var(--c-brand-line) / <alpha-value>)',
                     },
-                    // Secundario / acento: rosa suave (menos potente)
+                    // Acento, para cosas puntuales: rosa en la paleta lila, lila en la azul
                     accent: {
-                        50: '#fdf3f8',
-                        100: '#fbe6f0',
-                        400: '#f0a6c8',
-                        500: '#e879a6',
-                        600: '#d4628f',
+                        50: 'rgb(var(--c-accent-50) / <alpha-value>)',
+                        100: 'rgb(var(--c-accent-100) / <alpha-value>)',
+                        400: 'rgb(var(--c-accent-400) / <alpha-value>)',
+                        500: 'rgb(var(--c-accent-500) / <alpha-value>)',
+                        600: 'rgb(var(--c-accent-600) / <alpha-value>)',
                         // Variantes dependientes del tema
                         fg: 'rgb(var(--c-accent-fg) / <alpha-value>)',
                         soft: 'rgb(var(--c-accent-soft) / <alpha-value>)',
                         line: 'rgb(var(--c-accent-line) / <alpha-value>)',
                     },
-                    // Terciario: violeta profundo (#4C1D95)
+                    // Terciario: violeta profundo («modo humano»)
                     tertiary: {
-                        500: '#5b21b6',
-                        600: '#4c1d95',
-                        700: '#3b1577',
+                        500: 'rgb(var(--c-tertiary-500) / <alpha-value>)',
+                        600: 'rgb(var(--c-tertiary-600) / <alpha-value>)',
+                        700: 'rgb(var(--c-tertiary-700) / <alpha-value>)',
                     },
                     // Inverted / tinta oscura para botones
                     ink: {
@@ -287,7 +452,7 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
                     glow: 'var(--shadow-glow)',
                 },
                 backgroundImage: {
-                    'brand-gradient': 'linear-gradient(135deg, #7c3aed 0%, #e879a6 100%)',
+                    'brand-gradient': 'var(--brand-gradient)',
                     // Los mismos dos tonos rebajados, para fondos amplios donde
                     // el degradado pleno cansaría.
                     'brand-gradient-soft': 'var(--brand-gradient-soft)',
@@ -636,13 +801,13 @@ opacidades sobre ellos (bg-surface/90, ring-line/70…).
        el color de las burbujas que salen: --chat-agent (agente IA) y --chat-staff
        (personal, un tono más oscuro). El pico de cada burbuja usa el mismo color,
        así que no hay hexadecimales sueltos en las plantillas. Los valores por
-       defecto son el aspecto lila de siempre. Todas las burbujas salientes llevan
+       defecto siguen a la paleta de la aplicación (lila o azul). Todas las burbujas salientes llevan
        texto blanco: los tonos son 600-900 para que cumplan contraste.
        La elección vive en el navegador (`ac-chat-theme:<id del hilo>`), no en BD. */
     :root {
         --chat-bg: var(--brand-gradient-soft);
-        --chat-agent: #7c3aed;
-        --chat-staff: #4c1d95;
+        --chat-agent: rgb(var(--c-brand-600));
+        --chat-staff: rgb(var(--c-brand-900));
     }
     .chat-thread-bg { background: var(--chat-bg); }
     .chat-bubble-agent { background-color: var(--chat-agent); --bubble-tail: var(--chat-agent); }

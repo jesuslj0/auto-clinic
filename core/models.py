@@ -3,7 +3,8 @@ import uuid
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.utils import timezone
+from django.utils import formats, timezone
+from django.utils.text import capfirst
 
 from core.managers import (
     AllObjectsManager,
@@ -347,3 +348,76 @@ class RecoveryCode(TimeStampedModel):
 
     def __str__(self):
         return f'Código de recuperación de {self.user.email}'
+
+
+class PanelPreference(TimeStampedModel):
+    """Cómo quiere ver cada usuario la barra superior del panel.
+
+    Sin fila = valores por defecto (`for_user()` devuelve una sin guardar), así que
+    nadie necesita una hasta que cambia algo. El tema (modo y color) NO vive aquí:
+    es del navegador (`localStorage`), porque la pantalla de login también lo usa y
+    ahí aún no hay usuario. Son gustos de interfaz: ni se auditan ni se exportan.
+    """
+
+    class Greeting(models.TextChoices):
+        TIME_OF_DAY = 'time_of_day', 'Según la hora'
+        HELLO = 'hello', 'Hola'
+        CUSTOM = 'custom', 'Texto propio'
+        NONE = 'none', 'Sin saludo'
+
+    class DateFormat(models.TextChoices):
+        LONG = 'long', 'Completa'
+        MEDIUM = 'medium', 'Con año'
+        SHORT = 'short', 'Corta'
+        NUMERIC = 'numeric', 'Numérica'
+        NONE = 'none', 'Sin fecha'
+
+    class Profile(models.TextChoices):
+        FULL = 'full', 'Foto, nombre y profesión'
+        PHOTO_NAME = 'photo_name', 'Foto y nombre'
+        PHOTO = 'photo', 'Solo foto'
+        NAME = 'name', 'Solo nombre'
+        HIDDEN = 'hidden', 'Oculto'
+
+    #: Formatos de fecha de Django por opción (`NONE` no tiene).
+    DATE_FORMATS = {
+        DateFormat.LONG: r'l, j \d\e F',
+        DateFormat.MEDIUM: 'l, j b Y',
+        DateFormat.SHORT: 'D, j b',
+        DateFormat.NUMERIC: 'd/m/Y',
+    }
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='panel_preference')
+    greeting = models.CharField('saludo', max_length=20, choices=Greeting.choices, default=Greeting.TIME_OF_DAY)
+    greeting_text = models.CharField('texto del saludo', max_length=40, blank=True)
+    greeting_with_name = models.BooleanField('añadir mi nombre al saludo', default=True)
+    date_format = models.CharField(
+        'formato de fecha', max_length=20, choices=DateFormat.choices, default=DateFormat.LONG,
+    )
+    profile = models.CharField('perfil', max_length=20, choices=Profile.choices, default=Profile.FULL)
+
+    class Meta:
+        verbose_name = 'preferencia del panel'
+        verbose_name_plural = 'preferencias del panel'
+
+    @classmethod
+    def for_user(cls, user):
+        return cls.objects.filter(user=user).first() or cls(user=user)
+
+    def greeting_line(self, time_of_day: str) -> str:
+        """El saludo ya montado; `time_of_day` es el «Buenos días» que toque ahora."""
+        text = {
+            self.Greeting.TIME_OF_DAY: time_of_day,
+            self.Greeting.HELLO: 'Hola',
+            self.Greeting.CUSTOM: self.greeting_text,
+        }.get(self.greeting, '')
+        if text and self.greeting_with_name and self.user.first_name:
+            return f'{text}, {self.user.first_name}'
+        return text
+
+    def date_line(self, day) -> str:
+        date_format = self.DATE_FORMATS.get(self.date_format)
+        return capfirst(formats.date_format(day, date_format)) if date_format else ''
+
+    def __str__(self):
+        return f'Preferencias del panel de {self.user.email}'

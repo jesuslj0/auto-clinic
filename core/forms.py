@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm
 
-from core.models import Clinic
+from core.models import Clinic, PanelPreference
 
 #: Control de formulario del sistema de diseño. Sin color de borde ni de anillo:
 #: los pone la variante (normal o error), que si no competirían entre sí.
@@ -129,6 +129,21 @@ class ClinicForm(forms.ModelForm):
         api_url = cleaned_data.get('api_url')
         if api_type and not api_url:
             self.add_error('api_url', 'La URL de la API es obligatoria cuando se configura un tipo de integración.')
+        return cleaned_data
+
+
+class PanelPreferenceForm(forms.ModelForm):
+    """Barra superior del panel, desde «Mi cuenta → Personalización»."""
+
+    class Meta:
+        model = PanelPreference
+        fields = ['greeting', 'greeting_text', 'greeting_with_name', 'date_format', 'profile']
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get('greeting') == PanelPreference.Greeting.CUSTOM and not cleaned_data.get('greeting_text'):
+            if 'greeting_text' not in self.errors:
+                self.add_error('greeting_text', 'Escribe el saludo que quieres ver.')
         return cleaned_data
 
 

@@ -352,13 +352,14 @@ class TestElPanel:
 
         El tope cubre además los bloques de `core.dashboard` (alertas, agenda,
         próximos días, ocupación, calidad, servicios, origen y recontacto): unas
-        35 consultas fijas, cada una un agregado, sin ninguna por fila.
+        35 consultas fijas, cada una un agregado, sin ninguna por fila. Y una más por
+        las preferencias de la barra superior (`PanelPreference`).
         """
         for _ in range(5):
             invoice = _issued_invoice(clinic_a, patient_a, visit_a, service_a)
             _pay(invoice, '25.00')
 
-        with django_assert_max_num_queries(40):
+        with django_assert_max_num_queries(41):
             response = panel_client.get(DASHBOARD_URL)
 
         assert response.status_code == 200

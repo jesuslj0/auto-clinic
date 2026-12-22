@@ -481,7 +481,8 @@ document.addEventListener('alpine:init', () => {
             const root = document.querySelector('[data-chat-theme-root]');
             if (root) root.dataset.chatTheme = theme;
             try {
-                // El lila es el aspecto por defecto: no hace falta guardarlo.
+                // «lila» es la clave histórica del aspecto por defecto, que sigue a la
+                // paleta de la aplicación: no hace falta guardarlo.
                 if (theme === DEFAULT_THEME) localStorage.removeItem(storageKey(sessionId));
                 else localStorage.setItem(storageKey(sessionId), theme);
             } catch (e) {}

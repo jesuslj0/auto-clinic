@@ -77,13 +77,13 @@ def test_requires_login(client, url):
 
 
 @pytest.mark.django_db
-def test_the_three_tabs_render_for_a_professional(client, staff_user):
+def test_the_tabs_render_for_a_professional(client, staff_user):
     client.force_login(staff_user)
-    for url in (ACCOUNT_URL, SCHEDULE_URL, '/cuenta/seguridad/'):
+    for url in (ACCOUNT_URL, SCHEDULE_URL, '/cuenta/personalizacion/', '/cuenta/notificaciones/', '/cuenta/seguridad/'):
         response = client.get(url)
         assert response.status_code == 200, url
         assert [tab['key'] for tab in response.context['account_tabs']] == [
-            'cuenta', 'horario', 'seguridad',
+            'cuenta', 'horario', 'personalizacion', 'notificaciones', 'seguridad',
         ], url
 
 
@@ -96,7 +96,7 @@ def test_a_user_without_a_professional_only_sees_the_account_tabs(client, superu
     response = client.get(ACCOUNT_URL)
 
     assert response.status_code == 200
-    assert [tab['key'] for tab in response.context['account_tabs']] == ['cuenta', 'seguridad']
+    assert [tab['key'] for tab in response.context['account_tabs']] == ['cuenta', 'personalizacion', 'seguridad']
     # La contraseña vive en «Seguridad»; sin ficha de profesional sigue ahí.
     security = client.get('/cuenta/seguridad/')
     assert security.status_code == 200
@@ -262,7 +262,7 @@ def test_every_tab_declares_an_icon(client, staff_user):
     client.force_login(staff_user)
     tabs = client.get(ACCOUNT_URL).context['account_tabs']
 
-    assert [tab['icon'] for tab in tabs] == ['cuenta', 'horario', 'seguridad']
+    assert [tab['icon'] for tab in tabs] == ['cuenta', 'horario', 'personalizacion', 'notificaciones', 'seguridad']
 
 
 @pytest.mark.django_db

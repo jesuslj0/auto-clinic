@@ -23,12 +23,13 @@
     </style>
 </head>
 {% comment %}
-Toda la página es un degradado propio de esta pantalla (violeta oscuro a la
-izquierda → lila de marca → malva a la derecha), el mismo en los dos temas. Por
+Toda la página es un degradado propio de esta pantalla (de oscuro a la izquierda
+a claro a la derecha, `--login-gradient`), el mismo en claro y en oscuro: solo
+cambia con la paleta que se eligiera en este navegador. Por
 eso aquí se usan blanco y la paleta `brand-*` literales y no los tokens de
 superficie: no hay superficie del tema, todo va sobre la marca.
 {% endcomment %}
-<body class="relative min-h-full overflow-x-hidden bg-[linear-gradient(120deg,#1e0b45_0%,#3b1580_30%,#6d28d9_62%,#8f4fd8_85%,#b06ccf_100%)] text-white antialiased">
+<body class="relative min-h-full overflow-x-hidden bg-[image:var(--login-gradient)] text-white antialiased">
     <!-- Formas decorativas, detrás de todo -->
     <div aria-hidden="true" class="pointer-events-none fixed inset-0 overflow-hidden">
         <div class="absolute right-[-6rem] top-1/4 h-[30rem] w-[30rem] rounded-full bg-brand-400/25 blur-3xl"></div>

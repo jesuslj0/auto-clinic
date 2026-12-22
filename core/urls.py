@@ -3,6 +3,7 @@ from django.views.generic import RedirectView
 
 from core import two_factor_views
 from core.views import (
+    AccountNotificationsView,
     AccountSecurityView,
     AccountScheduleView,
     AccountView,
@@ -15,6 +16,7 @@ from core.views import (
     DashboardAppointmentManageView,
     DashboardView,
     PasswordChangeSectionView,
+    PersonalizationView,
     SearchView,
 )
 
@@ -32,6 +34,8 @@ urlpatterns = [
     path('cuenta/', AccountView.as_view(), name='account'),
     path('cuenta/perfil/', RedirectView.as_view(pattern_name='core:account', permanent=False), name='account-profile'),
     path('cuenta/horario/', AccountScheduleView.as_view(), name='account-schedule'),
+    path('cuenta/personalizacion/', PersonalizationView.as_view(), name='account-personalization'),
+    path('cuenta/notificaciones/', AccountNotificationsView.as_view(), name='account-notifications'),
     path('cuenta/contrasena/', PasswordChangeSectionView.as_view(), name='password-change'),
     path('cuenta/seguridad/', AccountSecurityView.as_view(), name='account-security'),
     # Verificación en dos pasos. Las de `/login/verificacion/…` no tienen sesión

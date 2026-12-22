@@ -88,7 +88,7 @@ def test_open_redirect_outside_site_is_refused(web, admin_user, clinic_a):
 
 
 def test_preferences_are_saved_per_user(web, admin_user):
-    web.post(reverse('notifications:preferences'), {'in_app_chat_new': 'on'})
+    web.post(reverse('core:account-notifications'), {'in_app_chat_new': 'on'})
     pref = NotificationPreference.objects.get(user=admin_user, kind='chat_new')
     assert pref.in_app and not pref.push
     assert not NotificationPreference.objects.get(user=admin_user, kind='chat_message').in_app
@@ -96,7 +96,7 @@ def test_preferences_are_saved_per_user(web, admin_user):
 
 def test_staff_does_not_see_admin_only_category(client, staff_user):
     client.force_login(staff_user)
-    kinds = [r['kind'] for r in client.get(reverse('notifications:preferences')).context['rows']]
+    kinds = [r['kind'] for r in client.get(reverse('core:account-notifications')).context['rows']]
     assert 'template_status' not in kinds
 
 
@@ -123,9 +123,29 @@ def test_service_worker_and_manifest(client):
 
 def test_notification_pages_show_the_section_icon_and_a_disabled_save(client, admin_user):
     client.force_login(admin_user)
-    for url in ('/notificaciones/', '/notificaciones/preferencias/'):
+    for url in ('/notificaciones/', '/cuenta/notificaciones/'):
         html = client.get(url).content.decode()
         assert 'mt-0.5 inline-flex flex-shrink-0 self-start text-brand-fg' in html  # icono del título
         assert 'Instalar la app' in html  # botón del pie de la barra lateral
-    prefs = client.get('/notificaciones/preferencias/').content.decode()
+    prefs = client.get('/cuenta/notificaciones/').content.decode()
     assert ':disabled="!dirty"' in prefs
+
+
+def test_the_old_preferences_url_redirects_and_still_saves(web, admin_user):
+    old = reverse('notifications:preferences')
+    assert web.get(old)['Location'] == reverse('core:account-notifications')
+    web.post(old, {'in_app_chat_new': 'on'}, follow=True)
+    assert not NotificationPreference.objects.get(user=admin_user, kind='chat_new').push
+
+
+def test_preferences_tab_as_an_htmx_fragment_carries_no_script(web):
+    """Su componente Alpine está en notifications.js: aquí no llegaría a registrarse."""
+    html = web.get(reverse('core:account-notifications'), headers={'HX-Request': 'true'}).content.decode()
+    assert '<html' not in html and '<script' not in html
+    assert 'x-data="pushDevice(' in html
+
+
+def test_without_a_clinic_there_is_no_preferences_tab(client, superuser):
+    client.force_login(superuser)
+    response = client.get(reverse('core:account-notifications'))
+    assert response.status_code == 302 and response['Location'] == reverse('core:account')

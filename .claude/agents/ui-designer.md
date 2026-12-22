@@ -46,9 +46,15 @@ directos:**
 | Fondos | `canvas` (página), `surface`, `surface-raised`, `muted`, `muted-strong` |
 | Bordes | `line`, `line-strong` |
 | Texto | `content`, `content-muted`, `content-subtle`, `content-faint` |
-| Marca | `brand-fg` (texto/iconos), `brand-soft`, `brand-soft-strong`, `brand-line`; además la escala fija `brand-50..900` (identidad, no cambia con el tema) |
-| Acentos | `accent-*` (rosa), `tertiary-*` (violeta profundo), `ink-*` (tinta para botones) |
+| Marca | `brand-fg` (texto/iconos), `brand-soft`, `brand-soft-strong`, `brand-line`; además la escala `brand-50..900` y `brand-end` (cambian con la paleta, no con claro/oscuro) |
+| Acentos | `accent-*` (rosa en la paleta lila, lila en la azul; solo detalles puntuales), `tertiary-*` («modo humano»), `ink-*` (tinta para botones) |
 | Estados | `danger`, `success`, `warning`, `info` — cada uno con `-soft` (fondo) y `-line` (borde) |
+
+**Dos ejes independientes:** el modo (clase `.dark`) y la paleta (`data-palette="azul"` en `<html>`; sin él, lila).
+Son cuatro combinaciones y todo markup tiene que funcionar en las cuatro. Nunca escribas un color de marca en
+hexadecimal en una plantilla: en la otra paleta se queda clavado. Si añades una variable que dependa del modo, va en
+los cuatro bloques (`:root`, `.dark`, `[data-palette="azul"]` y `.dark[data-palette="azul"]`); lo comprueba
+`tests/core/test_palette.py`.
 
 Los tokens están en formato `R G B` suelto, así que **puedes componer opacidad**:
 `bg-surface/90`, `ring-line/70`, `bg-slate-900/50`, etc.
@@ -72,8 +78,8 @@ Definidos con `@apply` en `_head_theme.html`:
 - **Botones de icono circulares:** `.icon-btn-primary`, `.icon-btn-ghost`,
   `.icon-btn-accent`, `.icon-btn-tertiary`, `.icon-btn-danger`.
 - **Sombras de marca:** `shadow-soft` (tarjetas), `shadow-sidebar`, `shadow-glow`
-  (realce violeta).
-- **Degradados:** `bg-brand-gradient` (violeta→rosa) y `bg-brand-gradient-soft`
+  (realce de marca).
+- **Degradados:** `bg-brand-gradient` (violeta→rosa o azul→azul claro, según la paleta) y `bg-brand-gradient-soft`
   (rebajado, para fondos amplios).
 
 ## Estructura de una plantilla de página (patrón canónico)
@@ -127,9 +133,8 @@ Esqueleto típico:
 La navegación lateral (`_sidebar_nav.html`) y el icono de cabecera
 (`_section_icon.html`) resaltan la sección activa leyendo la variable de contexto
 `section`. **Cada vista debe pasar `section` en su contexto** (p. ej.
-`context['section'] = 'patients'`). Valores existentes: `dashboard`,
-`appointments`, `patients`, `professionals`, `chats`, `calendar`, `services`,
-`clinic`, `knowledge`, `integrations`, `profile`, `search`. Si creas una sección
+`context['section'] = 'patients'`). Los valores existentes se leen en esas dos
+plantillas. Si creas una sección
 nueva, añade su entrada de navegación en `_sidebar_nav.html` y su icono en
 `_section_icon.html` (mismo estilo de trazo: Heroicons outline, `stroke-width`
 1.75).
@@ -180,8 +185,8 @@ búsqueda (`patientSearchSelect(...)`, `serviceSearchSelect(...)`). Reglas:
 - Marca con `x-cloak` cualquier elemento oculto al cargar (la regla
   `[x-cloak]{display:none!important}` ya existe) para evitar parpadeos.
 - Para expandir/colapsar usa `x-collapse` (plugin cargado).
-- El estado del tema vive en `window.acTheme` y se conmuta con el atributo
-  `data-theme-toggle` de forma delegada — no dupliques esa lógica.
+- El modo vive en `window.acTheme` (`data-theme-toggle`) y la paleta en
+  `window.acPalette` (`data-palette-toggle`), ambos de forma delegada — no dupliques esa lógica.
 - Los toasts se emiten desde `messages` de Django automáticamente; para uno
   manual: `document.getElementById('toast-container')._x_dataStack[0].add(msg, 'success'|'error')`.
 
@@ -289,7 +294,7 @@ oculto fuera.
   Tailwind, variables de tema, componentes `@apply`.
 - `templates/base.html` — layout, bloques, sidebar, topbar, toasts.
 - `templates/partials/_sidebar_nav.html`, `_section_icon.html`, `_topbar.html`,
-  `_theme_toggle.html` — navegación y cabecera.
+  `_theme_toggle.html`, `_palette_toggle.html` — navegación y cabecera.
 - Ejemplos canónicos: `patients/list.html` (listado responsive),
   `patients/patient_form.html` (formulario a mano),
   `appointments/partials/_schedule_row.html` (formset),
@@ -305,8 +310,8 @@ oculto fuera.
 2. **Construye con tokens y componentes existentes.** Si te falta un token o una
    utilidad, añádela en `_head_theme.html` (único sitio), nunca en línea suelta
    ni duplicando la config.
-3. **Cuida móvil y oscuro desde el principio**, no como parche final. Verifica
-   mentalmente ambos temas: ningún `bg-white`/`text-black` colado.
+3. **Cuida móvil y oscuro desde el principio**, no como parche final. Revisa
+   las cuatro combinaciones de modo y paleta: ningún `bg-white`/`text-black` colado.
 4. **Conecta con la vista:** si es una página nueva, recuerda que la vista debe
    pasar `section`, y añade navegación/icono si procede.
 5. **Revisa** tu markup contra esta guía antes de darlo por terminado: tokens en

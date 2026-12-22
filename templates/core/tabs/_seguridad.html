@@ -11,6 +11,7 @@ htmx propio: son formularios normales que recargan la página.
 La tarjeta de contraseña es un fragmento de htmx con su propia URL
 (`core:password-change`), por eso se incluye tal cual y no lleva nada alrededor.
 {% endcomment %}
+<div class="grid items-start gap-6 xl:grid-cols-2">
 {% include 'core/_password_form.html' %}
 
 <div class="rounded-3xl bg-surface shadow-soft ring-1 ring-line">
@@ -111,4 +112,5 @@ La tarjeta de contraseña es un fragmento de htmx con su propia URL
         </div>
         {% endif %}
     </div>
+</div>
 </div>

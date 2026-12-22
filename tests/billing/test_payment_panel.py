@@ -252,7 +252,7 @@ def test_el_panel_no_hace_una_consulta_por_cobro(
     # Lo que se vigila es que NO crezca con los recibos: leyendo `payment.created_by`
     # o sus devoluciones por fila, esto se dispararía. La base fija (sesión, usuario,
     # factura, cobros y sus devoluciones, rectificativa, enlaces del paciente, estado
-    # del chat, AccessLog…) tiene su propio techo, con margen.
+    # del chat, preferencias de la barra superior, AccessLog…) tiene su propio techo, con margen.
     assert queries() == with_one
-    with django_assert_max_num_queries(16):
+    with django_assert_max_num_queries(17):
         panel.get(detail_url(issued_invoice_a))

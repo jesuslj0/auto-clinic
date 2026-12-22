@@ -1,18 +1,28 @@
 from django.utils import timezone
+from django.utils.functional import SimpleLazyObject
 
 from core.dashboard import greeting
+from core.models import PanelPreference
 
 
-def topbar_greeting(request):
-    """Saludo y fecha de hoy para la barra superior, en todas las páginas del panel.
+def _topbar(user):
+    now = timezone.now()
+    preference = PanelPreference.for_user(user)
+    return {
+        'greeting': preference.greeting_line(greeting(now)),
+        'date': preference.date_line(timezone.localdate(now)),
+        'profile': preference.profile,
+    }
 
-    Antes iban bajo el título del Panel; la barra sale en todas las páginas, así que
-    se calculan aquí y no en una vista. Misma hora local que el dashboard
-    (`timezone.localdate()`, la zona del proyecto). Sin consultas: no hace falta
-    que sea perezoso.
+
+def topbar(request):
+    """Saludo, fecha y perfil de la barra superior, según las preferencias del usuario.
+
+    La barra sale en todas las páginas del panel, así que se calcula aquí y no en una
+    vista. Perezoso: los fragmentos de htmx no pintan la barra y no pagan la consulta.
+    Misma hora local que el dashboard (`timezone.localdate()`, la zona del proyecto).
     """
     user = getattr(request, 'user', None)
     if user is None or not user.is_authenticated:
         return {}
-    now = timezone.now()
-    return {'topbar_greeting': greeting(now), 'topbar_today': timezone.localdate(now)}
+    return {'topbar': SimpleLazyObject(lambda: _topbar(user))}

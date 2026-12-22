@@ -143,11 +143,11 @@
                                  'bg-surface text-content-muted ring-1 ring-line chat-bubble-in rounded-tl-sm': m.role === 'agent',
                                  'bg-danger-soft text-danger ring-1 ring-danger-line chat-bubble-in chat-bubble-danger rounded-tl-sm': m.role === 'error'
                              }"
-                             {% comment %}Solo la enviada fija el pico aquí, con el mismo lila de
+                             {% comment %}Solo la enviada fija el pico aquí, con el mismo color de
                              marca que las burbujas del agente en la bandeja (brand-600, igual en claro y
                              en oscuro). Las recibidas lo sacan de sus clases, que usan tokens; un
                              hexadecimal aquí las dejaría blancas también en oscuro.{% endcomment %}
-                             :style="m.role === 'user' ? '--bubble-tail: #7c3aed' : ''"
+                             :style="m.role === 'user' ? '--bubble-tail: rgb(var(--c-brand-600))' : ''"
                              class="chat-bubble max-w-[85%] rounded-2xl px-3.5 py-2 text-sm shadow-sm sm:max-w-[70%]">
                             {# Recién enviada: vista previa local. Del historial: se abre a petición #}
                             {# (vista protegida, deja AccessLog), igual que en la bandeja de chats. #}

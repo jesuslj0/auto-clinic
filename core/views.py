@@ -43,6 +43,7 @@ from core.dashboard import (
     agenda_by_hour,
     mark_free_slots,
     dashboard_alerts,
+    greeting,
     month_quality,
     new_patients_summary,
     patients_to_recontact,
@@ -51,14 +52,17 @@ from core.dashboard import (
     upcoming_days,
     week_occupancy,
 )
+from notifications.inbox import push_enabled
+from notifications.preferences import preference_rows, save_preferences
 from patients.models import Patient, PatientGuardian
 from core.forms import (
     AccountPasswordChangeForm,
     ClinicForm,
+    PanelPreferenceForm,
     EmailAuthenticationForm,
 )
 from core.mixins import ClinicAdminRequiredMixin, ExportMixin, is_clinic_admin
-from core.models import Clinic, User
+from core.models import Clinic, PanelPreference, User
 from core.permissions import IsAgentMasterKey, IsClinicAdminOrReadOnly, IsStaffOrAdmin
 from core.serializers import AgentConfigSerializer, ClinicSerializer, UserSerializer
 
@@ -269,11 +273,15 @@ def _password_attempts_reset(session) -> None:
 # crea una ficha a todo usuario con clínica—, pero un superusuario de plataforma
 # sin clínica sigue necesitando entrar aquí a cambiar su contraseña.
 #
+# `needs_clinic` deja fuera las notificaciones: sin clínica no se recibe ninguna.
+#
 # `icon` es la clave que resuelve `core/_account_icon.html`, y la comparten la
 # pestaña y el título de su tarjeta: mismo trazo en los dos sitios.
 ACCOUNT_TABS = [
     {'key': 'cuenta', 'label': 'Cuenta', 'url_name': 'core:account', 'icon': 'cuenta', 'needs_professional': False},
     {'key': 'horario', 'label': 'Horario y ausencias', 'url_name': 'core:account-schedule', 'icon': 'horario', 'needs_professional': True},
+    {'key': 'personalizacion', 'label': 'Personalización', 'url_name': 'core:account-personalization', 'icon': 'personalizacion', 'needs_professional': False},
+    {'key': 'notificaciones', 'label': 'Notificaciones', 'url_name': 'core:account-notifications', 'icon': 'notificaciones', 'needs_professional': False, 'needs_clinic': True},
     {'key': 'seguridad', 'label': 'Seguridad', 'url_name': 'core:account-security', 'icon': 'seguridad', 'needs_professional': False},
 ]
 
@@ -281,7 +289,11 @@ ACCOUNT_TABS = [
 def account_tabs_for(user):
     """Las pestañas visibles para este usuario, en orden."""
     professional = getattr(user, 'professional_profile', None)
-    return [tab for tab in ACCOUNT_TABS if professional or not tab['needs_professional']]
+    return [
+        tab for tab in ACCOUNT_TABS
+        if (professional or not tab['needs_professional'])
+        and (user.clinic_id or not tab.get('needs_clinic'))
+    ]
 
 
 def account_tab_context(user, *, active_tab, panel_template):
@@ -295,7 +307,7 @@ def account_tab_context(user, *, active_tab, panel_template):
 
 
 class AccountTabMixin(LoginRequiredMixin, TemplateResponseMixin, ContextMixin):
-    """Lo común a las tres pestañas de «Mi cuenta».
+    """Lo común a las pestañas de «Mi cuenta».
 
     Sirve la página entera o solo la región de pestañas según quién pregunte,
     igual que `PasswordChangeSectionView` hace con su tarjeta: el marcado es el
@@ -407,6 +419,71 @@ class AccountScheduleView(AccountTabMixin, View):
         if inside:
             messages.warning(request, time_off_warning(inside))
         return redirect('core:account-schedule')
+
+
+class PersonalizationView(AccountTabMixin, UpdateView):
+    """Pestaña «Personalización»: tema y barra superior, dos tarjetas independientes.
+
+    El tema es del navegador y lo aplica `_head_theme.html` sin pasar por aquí; el
+    formulario solo guarda la barra superior, en `PanelPreference`.
+    """
+
+    form_class = PanelPreferenceForm
+    active_tab = 'personalizacion'
+    panel_template = 'core/tabs/_personalizacion.html'
+    success_url = reverse_lazy('core:account-personalization')
+
+    def get_object(self, queryset=None):
+        return PanelPreference.for_user(self.request.user)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        now = timezone.now()
+        today = timezone.localdate(now)
+        # Cada fecha se enseña con el día de hoy: se elige viendo el resultado.
+        context['date_options'] = [
+            (value, label, PanelPreference(date_format=value).date_line(today))
+            for value, label in PanelPreference.DateFormat.choices
+        ]
+        context['greeting_options'] = [
+            (value, label, {'time_of_day': greeting(now), 'hello': 'Hola'}.get(value, ''))
+            for value, label in PanelPreference.Greeting.choices
+        ]
+        context['profile_options'] = PanelPreference.Profile.choices
+        return context
+
+    def form_valid(self, form):
+        messages.success(self.request, 'Barra superior actualizada.')
+        return super().form_valid(form)
+
+
+class AccountNotificationsView(AccountTabMixin, TemplateView):
+    """Pestaña «Notificaciones»: de qué avisar a este usuario y el push de este dispositivo."""
+
+    active_tab = 'notificaciones'
+    panel_template = 'core/tabs/_notificaciones.html'
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not request.user.clinic_id:
+            messages.info(request, 'Tu usuario no tiene clínica: no recibe notificaciones.')
+            return redirect('core:account')
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        push_available = push_enabled()
+        context.update(
+            rows=preference_rows(self.request.user),
+            push_available=push_available,
+            vapid_public_key=settings.VAPID_PUBLIC_KEY if push_available else '',
+            devices=self.request.user.push_subscriptions.count(),
+        )
+        return context
+
+    def post(self, request):
+        save_preferences(request.user, request.POST)
+        messages.success(request, 'Preferencias de notificaciones guardadas.')
+        return redirect('core:account-notifications')
 
 
 def security_tab_context(user):

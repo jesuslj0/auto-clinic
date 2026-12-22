@@ -23,7 +23,7 @@ hubiera en la barra de direcciones. La ficha de OTRO profesional se edita en
 {% endcomment %}
 {% if professional %}
 <form method="post" action="{% url 'core:account' %}" enctype="multipart/form-data" novalidate
-      class="space-y-6"
+      class="grid items-start gap-6 xl:grid-cols-2"
       x-data="{ editing: {{ form.is_bound|yesno:'true,false' }}, ...dirtyForm({{ form.is_bound|yesno:'true,false' }}) }"
       @input="check()" @change="check()" @click="check()">
     {% csrf_token %}

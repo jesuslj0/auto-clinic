@@ -370,7 +370,7 @@ Panel map (namespace in brackets):
 
 | Prefix | Routes |
 |---|---|
-| `/` (`core`) | `buscar/`, `login/` (+ `login/verificacion/`, `login/verificacion/configurar/`: 2FA, no session yet), `logout/`, `cuenta/` (datos de acceso + datos profesionales en una pestaña y un formulario; `perfil/` redirige, `horario/`, `contrasena/`, `seguridad/` + `activar/`, `codigos/`, `cambiar-dispositivo/`, `desactivar/`, `restablecer/<user_id>/`), `clinica/` (`editar/`, `integraciones/` → redirect to `/agente/`), `panel/citas/<uuid>/` (`gestionar/`, `accion/`, `resumen/`) |
+| `/` (`core`) | `buscar/`, `login/` (+ `login/verificacion/`, `login/verificacion/configurar/`: 2FA, no session yet), `logout/`, `cuenta/` (datos de acceso + datos profesionales en una pestaña y un formulario; `perfil/` redirige, `horario/`, `personalizacion/`, `notificaciones/`, `contrasena/`, `seguridad/` + `activar/`, `codigos/`, `cambiar-dispositivo/`, `desactivar/`, `restablecer/<user_id>/`), `clinica/` (`editar/`, `integraciones/` → redirect to `/agente/`), `panel/citas/<uuid>/` (`gestionar/`, `accion/`, `resumen/`) |
 | `/citas/` (`appointments`) | `crear/`, `listado/`, `cierres/` (+ `<id>/eliminar/`; admins), `<uuid>/editar/`, `<uuid>/procedimiento/`, `<uuid>/visita/`, `mi-perfil/` (redirect) |
 | `/profesionales/` (`professionals`) | `crear/`, `<pk>/editar/` — top-level, views live in `appointments` (`appointments/professional_urls.py`) |
 | `/pacientes/` (`patients`) | `crear/`, `<id>/` + tabs `historia/` (+ `episodios/…`, `visitas/…` incl. `visitas/nueva/`, `notas/…`), `documentos/` (anamnesis + consentimientos in one tab; the old `anamnesis/` and `consentimientos/` routes return the same tab), `alertas/` (+ `nueva/`, `<id>/editar|desactivar|reactivar/`), `lesiones/`, `consentimientos/firmar/`, `enviar-ficha/`, `enlaces-ficha/<id>/anular/`, `procedimientos/`, `editar/`, `foto/` |
@@ -378,7 +378,7 @@ Panel map (namespace in brackets):
 | `/conocimiento/` (`knowledge`) | `crear/`, `<uuid>/editar/`, `<uuid>/eliminar/` |
 | `/chats/` (`agent`) | `agente/`, `lista/`, `adjuntos/<uuid>/`, `<uuid>/` (`mensajes/`, `enviar/`, `escribiendo/`, `modo/`) |
 | `/agente/` (`agent_settings`, admins only) | test chat at the root («Chat»), `probar/enviar/`, `personalidad/`, `plantillas/` (+ `nueva/`, `sincronizar/`, `<pk>/` with `enviar/`, `duplicar/`, `eliminar/`), `configuracion/` (Meta credentials + webhook, two forms told apart by a hidden `form` field) — views in `agent/settings_views.py` and `agent/template_views.py` |
-| `/notificaciones/` (`notifications`) | `` (listado), `contador/`, `recientes/`, `leer-todas/`, `preferencias/`, `push/suscribir/`, `push/baja/`, `<id>/abrir|leer|descartar/`; además `/sw.js` y `/manifest.webmanifest` en la raíz |
+| `/notificaciones/` (`notifications`) | `` (listado), `contador/`, `recientes/`, `leer-todas/`, `preferencias/` (redirige a `cuenta/notificaciones/`), `push/suscribir/`, `push/baja/`, `<id>/abrir|leer|descartar/`; además `/sw.js` y `/manifest.webmanifest` en la raíz |
 | `/facturacion/` (`billing`) | `nueva/`, `pendientes/`, `<pk>/` (`emitir/`, `anular/`, `rectificar/`, `cobrar/`, `cobros/<id>/devolver/`, `procedimientos/`, `lineas/` (+ `<id>/quitar/`), `emisor/`, `eliminar/`), `datos-fiscales/` (+ `nuevo/`, `<id>/`, `<id>/por-defecto/`; admins), `productos/` (+ `nuevo/`, `<id>/`, `<id>/eliminar/`), `<pk>/pdf/`, `<pk>/enviar/`, `<pk>/enlaces/<id>/anular/`, `desde-visita/<id>/`, `desde-cita/<uuid>/`, `libro/` (+ `csv/`) |
 | `/factura/` (`invoice_public`, **public, no session**) | `<token>/` (página con el botón de descarga), `<token>/pdf/` — `billing/public_views.py` |
 | `/compras/` (`purchases`) | `` (bandeja: por revisar / confirmados / todos; `?uninvoiced=1` albaranes sin factura), `subir/`, `<id>/` (revisión), `<id>/archivo/`, `<id>/releer/`, `<id>/reabrir/`, `<id>/eliminar/`, `pedidos/` (+ `nuevo/`, `<id>/`, `<id>/editar/`, `<id>/imprimir/`, `<id>/enviado|recibido|reabrir|cancelar|eliminar/`), `libro/` (+ `csv/`; `?year=&part=T1…T4|1…12|`), `proveedores/` (+ `nuevo/`, `<id>/editar/`, `<id>/eliminar/`) |
@@ -721,14 +721,33 @@ Exceptions that stay literal: `text-white` on brand-coloured buttons, the
 Python (`appointments/templatetags/appointment_extras.py`, form widgets in
 `appointments/forms.py`) must use tokens too.
 
+**Palette (lila / azul), independent of the mode.** `data-palette="azul"` on `<html>` (absent = lila, the
+default), stored in `localStorage` under `ac-palette`, chosen in «Mi cuenta → Personalización»
+(`window.acPalette.set()`). It reassigns the `brand-*`, `accent-*` and `tertiary-*` scales, the gradients
+(`--brand-gradient`, `--login-gradient`) and the neutrals, with one block for light and another for dark: a
+mode-dependent variable set in the first must be repeated in the second. In azul the accent is lila, for
+one-off touches only. Never write a brand colour as a literal hex in a template. The patient form
+(`intake.css`), the PWA manifest and service colours do not follow the palette.
+
 The theme is stored in `localStorage` under `ac-theme`, defaults to the OS
 preference, and is toggled by `partials/_theme_toggle.html` (included once per
-sidebar). Its state lives in `window.acTheme`, wired up with a delegated click
+sidebar) or set to light/dark/system in «Mi cuenta → Personalización» (`[data-theme-set]`; system = no
+stored key). Its state lives in `window.acTheme`, wired up with a delegated click
 listener, so the partial can be included any number of times.
+
+### Personalización (`core:account-personalization`)
+
+Tab of «Mi cuenta» for every user, two independent cards. **Tema** (mode, palette) is browser-only
+(`localStorage`: the login page needs it before there is a user). **Barra superior** is stored per user in
+`core.PanelPreference` (no row = defaults, `for_user()`): greeting (by time of day, «Hola», own text, none; with or
+without the first name), date format and what the profile block shows (photo/name/profession, or hidden). The
+lazy context processor `core.context_processors.topbar` hands `_topbar.html` the finished texts. Interface taste, so
+neither audited nor exported. The profile text only shows where it fits (`md`, and from `xl`); «Solo nombre» falls back
+to the photo elsewhere. «Mi cuenta» is `max-w-6xl`; from `xl` every tab lays its blocks out in columns.
 
 ### Chat themes (per conversation, browser-only)
 
-Each thread has its own look (lila by default, azul, verde, naranja, rosa, grafito),
+Each thread has its own look (by default the app palette, stored key `lila`, labelled «Como la app»; azul, verde, naranja, rosa, grafito),
 picked from the palette button in the thread header. It is **purely visual and
 personal**: stored in `localStorage` under `ac-chat-theme:<session id>`, never in
 the database (so it is not shared between staff or devices, and needs no audit).
@@ -768,7 +787,8 @@ paciente y plantillas de WhatsApp revisadas por Meta (solo admins). Un único pu
   campana (`[data-notif-unread]`) y lanza un toast con `window.acToast(msg, type, {href, sticky})`. Sondeo
   de 30 s si el socket falla.
 - **Vistas** (`/notificaciones/`, namespace `notifications`): listado, `recientes/` (desplegable de la
-  campana), `contador/`, `leer-todas/`, `<id>/abrir|leer|descartar/`, `preferencias/` (+ alta/baja de
+  campana), `contador/`, `leer-todas/`, `<id>/abrir|leer|descartar/`; las preferencias son la pestaña «Mi cuenta → Notificaciones»
+  (`core:account-notifications`, lógica en `notifications/preferences.py`; + alta/baja de
   dispositivo). Cada usuario solo toca las suyas.
 - **Web Push + PWA:** `pywebpush`, claves `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_CLAIMS_EMAIL`
   (sin claves = push desactivado, el in-app sigue; generar con `vapid --gen`, ponerlas en Coolify web y celery).

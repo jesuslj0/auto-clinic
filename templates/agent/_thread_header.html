@@ -63,7 +63,7 @@ Recibe `session` y `query`.
                 <button type="button" @click="choose('lila')" :aria-pressed="(current === 'lila').toString()"
                         :class="current === 'lila' ? 'bg-muted-strong text-content ring-1 ring-line-strong' : 'text-content-muted hover:bg-muted'"
                         class="flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium transition">
-                    <span class="h-4 w-4 flex-shrink-0 rounded-full ring-1 ring-black/10" style="background: #7c3aed" aria-hidden="true"></span>Lila
+                    <span class="h-4 w-4 flex-shrink-0 rounded-full ring-1 ring-black/10" style="background: rgb(var(--c-brand-600))" aria-hidden="true"></span>Como la app
                 </button>
                 <button type="button" @click="choose('azul')" :aria-pressed="(current === 'azul').toString()"
                         :class="current === 'azul' ? 'bg-muted-strong text-content ring-1 ring-line-strong' : 'text-content-muted hover:bg-muted'"

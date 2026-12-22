@@ -3,7 +3,6 @@
 import json
 
 from django.conf import settings
-from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
@@ -16,7 +15,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from notifications.inbox import push_enabled, unread_count
-from notifications.models import Notification, NotificationPreference, PushSubscription
+from notifications.models import Notification, PushSubscription
 
 PAGE_SIZE = 20
 RECENT_MAX = 50  # tope de seguridad: la burbuja hace scroll, no crece
@@ -160,54 +159,14 @@ class NotificationRecentView(NotificationAccessMixin, TemplateView):
         return context
 
 
-class NotificationPreferencesView(NotificationAccessMixin, TemplateView):
-    template_name = 'notifications/preferences.html'
+class NotificationPreferencesRedirectView(View):
+    """La ruta vieja: las preferencias son ahora una pestaña de «Mi cuenta».
 
-    def _rows(self):
-        from notifications.inbox import ADMIN_ONLY, ESSENTIAL
+    Conserva el método, para que una pantalla abierta antes del cambio aún pueda guardar.
+    """
 
-        saved = {p.kind: p for p in NotificationPreference.objects.filter(user=self.request.user)}
-        is_admin = self.request.user.role == 'admin'
-        rows = []
-        for value, label in Notification.Kind.choices:
-            if value in ADMIN_ONLY and not is_admin:
-                continue
-            pref = saved.get(value)
-            rows.append({
-                'kind': value,
-                'label': label,
-                # Las esenciales (un paciente pide una persona) no se pueden silenciar.
-                'locked': value in ESSENTIAL,
-                'in_app': True if value in ESSENTIAL else (pref.in_app if pref else True),
-                'push': True if value in ESSENTIAL else (pref.push if pref else True),
-            })
-        return rows
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context.update(
-            section='notifications',
-            rows=self._rows(),
-            push_available=push_enabled(),
-            vapid_public_key=settings.VAPID_PUBLIC_KEY if push_enabled() else '',
-            devices=self.request.user.push_subscriptions.count(),
-        )
-        return context
-
-    def post(self, request):
-        for row in self._rows():
-            if row['locked']:
-                continue
-            NotificationPreference.objects.update_or_create(
-                user=request.user,
-                kind=row['kind'],
-                defaults={
-                    'in_app': f"in_app_{row['kind']}" in request.POST,
-                    'push': f"push_{row['kind']}" in request.POST,
-                },
-            )
-        messages.success(request, 'Preferencias de notificaciones guardadas.')
-        return redirect('notifications:preferences')
+    def dispatch(self, request, *args, **kwargs):
+        return redirect('core:account-notifications', preserve_request=True)
 
 
 def _json_body(request):

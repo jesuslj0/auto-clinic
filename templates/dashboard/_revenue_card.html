@@ -89,8 +89,8 @@ que desglosan lo pendiente («Más antiguas por cobrar» y «Sin facturar»).
     El degradado de las barras es VERTICAL y no el `bg-brand-gradient` de 135°,
     aunque lleve sus mismos dos tonos: en diagonal, cada barra recorta un trozo
     distinto del degradado según lo alta que sea, y treinta barras acaban con
-    treinta colores. En vertical todas arrancan del mismo violeta y suben al
-    mismo rosa, así que lo único que las diferencia es la altura, que es el
+    treinta colores. En vertical todas arrancan del mismo tono y suben al
+    mismo final, así que lo único que las diferencia es la altura, que es el
     dato.
 
     Para quien no ve la gráfica, el `aria-label` lleva el resumen entero; las
@@ -106,7 +106,7 @@ que desglosan lo pendiente («Más antiguas por cobrar» y «Sin facturar»).
                     <div class="relative flex-1 overflow-hidden rounded {% if day.is_today %}bg-brand-soft-strong{% elif day.is_future %}bg-muted/60{% else %}bg-muted{% endif %}">
                         {% if day.pct %}
                             <span aria-hidden="true"
-                                  class="absolute inset-x-0 bottom-0 block rounded bg-gradient-to-t from-brand-600 to-accent-500"
+                                  class="absolute inset-x-0 bottom-0 block rounded bg-gradient-to-t from-brand-600 to-brand-end"
                                   style="height: {{ day.pct }}%"></span>
                         {% endif %}
                     </div>

@@ -223,7 +223,6 @@ class TestGreeting:
         for url in (reverse('core:dashboard'), reverse('patients:list')):
             response = client.get(url)
             html = response.content.decode()
-            assert response.context['topbar_greeting'] == greeting(timezone.now())
-            assert f"{response.context['topbar_greeting']}, {admin_user.first_name}" in html
+            assert f'{greeting(timezone.now())}, {admin_user.first_name}' in html
             assert today[0].upper() + today[1:] in html
         assert 'necesita tu atención' not in html

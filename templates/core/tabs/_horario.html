@@ -26,7 +26,8 @@ gestiona a cualquiera, aquí cada uno lo suyo, y el marcado no se duplica. El
         el edit del profesional la despega de los campos de arriba. Aquí la
         primera sección es lo primero del panel y esa línea quedaría suelta bajo
         la cabecera, así que se le quita solo a ella.{% endcomment %}
-        <div class="[&>section:first-of-type]:border-t-0 [&>section:first-of-type]:pt-0">
+        {# En escritorio, dos columnas: la semana a la izquierda; ausencias y ampliaciones a la derecha. #}
+        <div class="[&>section:first-of-type]:border-t-0 [&>section:first-of-type]:pt-0 xl:grid xl:grid-cols-[2fr_3fr] xl:grid-rows-[auto_1fr] xl:items-start xl:gap-x-10 xl:gap-y-7 xl:[&>section:first-of-type]:row-span-2 xl:[&>section:nth-of-type(2)]:border-t-0 xl:[&>section:nth-of-type(2)]:pt-0 xl:[&_[data-day-slots]]:grid-cols-1">
             {% include 'appointments/partials/_schedule_fieldsets.html' %}
         </div>
 

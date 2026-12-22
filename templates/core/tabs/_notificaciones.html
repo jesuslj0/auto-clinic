@@ -1,0 +1,74 @@
+{% comment %}
+Pestaña «Notificaciones»: qué avisos recibe este usuario (en el panel y por push) y si
+este dispositivo recibe el push. Las filas salen de `notifications/preferences.py`.
+
+El componente `pushDevice` vive en `static/js/notifications.js`: esta pestaña llega
+también por htmx y un `alpine:init` escrito aquí no llegaría a ejecutarse.
+{% endcomment %}
+<div class="grid items-start gap-6 xl:grid-cols-[3fr_2fr]">
+<form method="post" action="{% url 'core:account-notifications' %}" class="overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line"
+      x-data="dirtyForm()" @change="check()">
+    {% csrf_token %}
+    <div class="flex items-start gap-3 border-b border-line px-4 py-6 sm:px-8">
+        <span class="mt-1 inline-flex flex-shrink-0 text-brand-fg">{% include 'core/_account_icon.html' with icon='notificaciones' %}</span>
+        <div>
+            <h2 class="text-lg font-semibold text-content">Avisos</h2>
+            <p class="mt-1 text-sm text-content-subtle">De qué quieres enterarte y por dónde.</p>
+        </div>
+    </div>
+        <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead>
+                <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-content-subtle">
+                    <th class="px-4 py-3 sm:px-8 font-medium">Avisarme de</th>
+                    <th class="px-4 py-3 text-center font-medium">En el panel</th>
+                    <th class="px-4 py-3 text-center font-medium">Push en el móvil</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+                {% for row in rows %}
+                <tr>
+                    <td class="px-4 py-3 sm:px-8 text-content">{{ row.label }}{% if row.locked %}<span class="mt-0.5 block text-xs text-content-subtle">Siempre activo: no se puede desactivar.</span>{% endif %}</td>
+                    <td class="px-4 py-3 text-center">
+                        <input type="checkbox" name="in_app_{{ row.kind }}" {% if row.in_app %}checked{% endif %}{% if row.locked %} disabled{% endif %} class="h-4 w-4 rounded border-line-strong text-brand-600 focus:ring-brand-500" aria-label="{{ row.label }}: en el panel">
+                    </td>
+                    <td class="px-4 py-3 text-center">
+                        <input type="checkbox" name="push_{{ row.kind }}" {% if row.push %}checked{% endif %}{% if row.locked %} disabled{% endif %} class="h-4 w-4 rounded border-line-strong text-brand-600 focus:ring-brand-500" aria-label="{{ row.label }}: push">
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    <div class="flex items-center justify-between gap-3 border-t border-line px-4 py-6 sm:px-8">
+        <p class="text-xs text-content-subtle">El push solo llega si el aviso está activo también en el panel.</p>
+        <button type="submit" class="btn-primary flex-shrink-0" :disabled="!dirty" :title="dirty ? null : 'No hay cambios que guardar'">Guardar cambios</button>
+    </div>
+</form>
+
+<div class="rounded-3xl bg-surface shadow-soft ring-1 ring-line"
+     x-data="pushDevice({ key: '{{ vapid_public_key }}', subscribeUrl: '{% url 'notifications:push-subscribe' %}', unsubscribeUrl: '{% url 'notifications:push-unsubscribe' %}' })">
+    <div class="flex items-start gap-3 border-b border-line px-4 py-6 sm:px-8">
+        <span class="mt-1 inline-flex flex-shrink-0 text-brand-fg">{% include 'core/_account_icon.html' with icon='dispositivo' %}</span>
+        <div>
+            <h2 class="text-lg font-semibold text-content">En este dispositivo</h2>
+            <p class="mt-1 text-sm text-content-subtle">Recibe avisos aunque el panel esté cerrado.</p>
+        </div>
+    </div>
+    <div class="px-4 py-7 sm:px-8">
+        {% if push_available %}
+        <p class="text-sm text-content-muted">Por privacidad, el aviso es genérico: nunca incluye nombres de pacientes ni el texto de los mensajes, porque pasa por los servicios de Google o Apple.</p>
+        <p class="mt-2 text-xs text-content-subtle">En iPhone hace falta iOS 16.4 o superior y añadir antes el panel a la pantalla de inicio («Compartir → Añadir a pantalla de inicio»).</p>
+        <div class="mt-4 flex flex-wrap items-center gap-3">
+            <button type="button" x-show="supported && !active" @click="enable()" :disabled="busy" class="btn-primary">Activar notificaciones en este dispositivo</button>
+            <button type="button" x-show="supported && active" @click="disable()" :disabled="busy" class="btn-secondary">Desactivar en este dispositivo</button>
+            <p x-show="!supported" class="text-sm text-warning">Este navegador no admite notificaciones push.</p>
+            <p x-show="message" x-text="message" class="text-sm text-content-muted" role="status"></p>
+        </div>
+        <p class="mt-3 text-xs text-content-faint">Dispositivos activos en tu cuenta: {{ devices }}.</p>
+        {% else %}
+        <p class="text-sm text-content-muted">El envío de notificaciones push no está configurado en este servidor. Los avisos dentro del panel siguen funcionando.</p>
+        {% endif %}
+    </div>
+</div>
+</div>

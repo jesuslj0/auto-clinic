@@ -1,0 +1,142 @@
+{% comment %}
+Pestaña «Personalización»: dos tarjetas independientes.
+
+- **Tema** (modo y color): se aplica al pulsar y se guarda en este navegador
+  (`window.acTheme` / `window.acPalette`, en `partials/_head_theme.html`), así que
+  no lleva formulario. El mismo modo se alterna desde el menú lateral.
+- **Barra superior** (saludo, fecha y perfil): formulario normal que se guarda en
+  `PanelPreference` y sigue al usuario en cualquier dispositivo. Al guardar se
+  recarga la página, que es lo que repinta la barra.
+
+Cada opción enseña el resultado (la fecha de hoy, el saludo de ahora) en vez de
+describirlo.
+{% endcomment %}
+{# ===================== Tema ===================== #}
+<div class="rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+    <div class="flex items-start gap-3 border-b border-line px-4 py-6 sm:px-8">
+        <span class="mt-1 inline-flex flex-shrink-0 text-brand-fg">{% include 'core/_account_icon.html' with icon='tema' %}</span>
+        <div>
+            <h2 class="text-lg font-semibold text-content">Tema</h2>
+            <p class="mt-1 text-sm text-content-subtle">Se aplica al momento y se recuerda solo en este navegador.</p>
+        </div>
+    </div>
+    <div class="grid gap-7 px-4 py-7 sm:px-8 xl:grid-cols-3 xl:gap-8">
+        <div role="group" aria-labelledby="theme-mode-label" class="xl:col-span-2">
+            <p id="theme-mode-label" class="text-sm font-medium text-content">Modo</p>
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {% with card="flex min-h-[3.875rem] items-center gap-3 rounded-xl border border-line-strong bg-surface px-4 py-3 text-left text-sm font-medium text-content-muted transition hover:border-brand-line focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 aria-pressed:border-brand-line aria-pressed:bg-brand-soft aria-pressed:text-brand-fg" %}
+                <button type="button" data-theme-set="light" aria-pressed="false" class="{{ card }}">
+                    <svg class="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" /></svg>
+                    Claro
+                </button>
+                <button type="button" data-theme-set="dark" aria-pressed="false" class="{{ card }}">
+                    <svg class="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" /></svg>
+                    Oscuro
+                </button>
+                <button type="button" data-theme-set="system" aria-pressed="false" class="{{ card }}">
+                    <svg class="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25A2.25 2.25 0 015.25 3h13.5A2.25 2.25 0 0121 5.25z" /></svg>
+                    <span>Automático<span class="block text-xs font-normal text-content-subtle">Como tu dispositivo</span></span>
+                </button>
+                {% endwith %}
+            </div>
+        </div>
+
+        <div role="group" aria-labelledby="theme-palette-label">
+            <p id="theme-palette-label" class="text-sm font-medium text-content">Color</p>
+            <div class="mt-3 grid grid-cols-2 gap-3">
+                {% with card="flex min-h-[3.875rem] items-center gap-3 rounded-xl border border-line-strong bg-surface px-4 py-3 text-left text-sm font-medium text-content-muted transition hover:border-brand-line focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 aria-pressed:border-brand-line aria-pressed:bg-brand-soft aria-pressed:text-brand-fg" %}
+                {# Muestras: colores fijos a propósito, cada una enseña su paleta y no la activa. #}
+                <button type="button" data-palette-set="lila" aria-pressed="false" class="{{ card }}">
+                    <span class="h-6 w-6 flex-shrink-0 rounded-full" style="background: linear-gradient(135deg, #7c3aed, #e879a6)" aria-hidden="true"></span>
+                    Lila
+                </button>
+                <button type="button" data-palette-set="azul" aria-pressed="false" class="{{ card }}">
+                    <span class="h-6 w-6 flex-shrink-0 rounded-full" style="background: linear-gradient(135deg, #2563eb, #0ea5e9)" aria-hidden="true"></span>
+                    Azul
+                </button>
+                {% endwith %}
+            </div>
+        </div>
+    </div>
+</div>
+
+{# ===================== Barra superior ===================== #}
+<form method="post" action="{% url 'core:account-personalization' %}" novalidate
+      class="rounded-3xl bg-surface shadow-soft ring-1 ring-line"
+      x-data="{ greeting: '{{ form.greeting.value|escapejs }}', ...dirtyForm({{ form.is_bound|yesno:'true,false' }}) }"
+      @input="check()" @change="check()">
+    {% csrf_token %}
+    <div class="flex items-start gap-3 border-b border-line px-4 py-6 sm:px-8">
+        <span class="mt-1 inline-flex flex-shrink-0 text-brand-fg">{% include 'core/_account_icon.html' with icon='personalizacion' %}</span>
+        <div>
+            <h2 class="text-lg font-semibold text-content">Barra superior</h2>
+            <p class="mt-1 text-sm text-content-subtle">Solo cambia lo que ves tú, en todos tus dispositivos.</p>
+        </div>
+    </div>
+    {% with card="flex h-full cursor-pointer items-center rounded-xl border border-line-strong bg-surface px-4 py-3 text-sm text-content-muted transition hover:border-brand-line has-[:checked]:border-brand-line has-[:checked]:bg-brand-soft has-[:checked]:text-brand-fg has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500" %}
+    <div class="px-4 py-7 sm:px-8">
+        {# En escritorio, una columna por ajuste: se ve entero sin desplazarse. #}
+        <div class="grid gap-7 xl:grid-cols-3 xl:gap-8">
+        <fieldset class="min-w-0">
+            <legend class="text-sm font-medium text-content">Saludo</legend>
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
+                {% for value, label, sample in greeting_options %}
+                <label class="{{ card }}">
+                    <input type="radio" name="greeting" value="{{ value }}" x-model="greeting" class="sr-only"{% if form.greeting.value == value %} checked{% endif %}>
+                    <span><span class="block font-medium">{{ label }}</span>{% if sample and sample != label %}<span class="block text-xs text-content-subtle">Ahora: {{ sample }}</span>{% endif %}</span>
+                </label>
+                {% endfor %}
+            </div>
+            {% if form.greeting.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.greeting.errors|join:", " }}</p>{% endif %}
+
+            <div class="mt-4" x-show="greeting === 'custom'"{% if form.greeting.value != 'custom' %} x-cloak{% endif %}>
+                <label for="id_greeting_text" class="mb-1.5 block text-sm font-medium text-content-muted">Tu saludo</label>
+                <input type="text" name="greeting_text" id="id_greeting_text" maxlength="40" value="{{ form.greeting_text.value|default:'' }}" placeholder="Ej. A por el día"
+                       {% if form.greeting_text.errors %}aria-invalid="true" aria-describedby="error-greeting_text"{% endif %}
+                       class="block w-full rounded-xl border {% if form.greeting_text.errors %}border-danger focus:ring-danger{% else %}border-line-strong focus:ring-brand-500{% endif %} bg-surface px-4 py-2.5 text-sm text-content placeholder-content-faint shadow-sm transition focus:border-transparent focus:outline-none focus:ring-2">
+                {% if form.greeting_text.errors %}<p id="error-greeting_text" class="mt-1.5 text-xs text-danger">{{ form.greeting_text.errors|join:", " }}</p>{% endif %}
+            </div>
+
+            <label class="mt-4 flex w-fit cursor-pointer items-center gap-3 text-sm text-content" x-show="greeting !== 'none'"{% if form.greeting.value == 'none' %} x-cloak{% endif %}>
+                <input type="checkbox" name="greeting_with_name"{% if form.greeting_with_name.value %} checked{% endif %}
+                       class="h-4 w-4 rounded border-line-strong text-brand-600 focus:ring-brand-500">
+                Añadir mi nombre al saludo
+            </label>
+            <p class="mt-3 text-xs text-content-subtle">El saludo y la fecha se ven en ordenador; en móvil no caben.</p>
+        </fieldset>
+
+        <fieldset class="min-w-0">
+            <legend class="text-sm font-medium text-content">Fecha</legend>
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
+                {% for value, label, sample in date_options %}
+                <label class="{{ card }}">
+                    <input type="radio" name="date_format" value="{{ value }}" class="sr-only"{% if form.date_format.value == value %} checked{% endif %}>
+                    <span><span class="block font-medium">{{ sample|default:label }}</span>{% if sample %}<span class="block text-xs text-content-subtle">{{ label }}</span>{% endif %}</span>
+                </label>
+                {% endfor %}
+            </div>
+            {% if form.date_format.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.date_format.errors|join:", " }}</p>{% endif %}
+        </fieldset>
+
+        <fieldset class="min-w-0">
+            <legend class="text-sm font-medium text-content">Perfil</legend>
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
+                {% for value, label in profile_options %}
+                <label class="{{ card }}">
+                    <input type="radio" name="profile" value="{{ value }}" class="sr-only"{% if form.profile.value == value %} checked{% endif %}>
+                    <span class="font-medium">{{ label }}</span>
+                </label>
+                {% endfor %}
+            </div>
+            <p class="mt-3 text-xs text-content-subtle">En pantallas estrechas se ve solo la foto. Si lo ocultas, sigues teniendo «Mi cuenta» en el menú lateral.</p>
+            {% if form.profile.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.profile.errors|join:", " }}</p>{% endif %}
+        </fieldset>
+
+        </div>
+
+        <div class="mt-7 flex justify-end border-t border-line pt-6">
+            <button type="submit" class="btn-primary" :disabled="!dirty" :title="dirty ? null : 'No hay cambios que guardar'">Guardar cambios</button>
+        </div>
+    </div>
+    {% endwith %}
+</form>
