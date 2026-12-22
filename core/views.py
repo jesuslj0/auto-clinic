@@ -41,6 +41,7 @@ from core.dashboard import (
     booking_sources,
     clinic_professionals,
     agenda_by_hour,
+    mark_free_slots,
     dashboard_alerts,
     month_quality,
     new_patients_summary,
@@ -633,7 +634,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 'alerts': dashboard_alerts(user, appointments, revenue, today, now),
                 'agenda': agenda,
                 # La misma agenda en columnas por hora, para la mini agenda horizontal.
-                'agenda_hours': agenda_by_hour(agenda, now),
+                'agenda_hours': mark_free_slots(agenda_by_hour(agenda, now), agenda, now),
                 'agenda_professionals': selectable,
                 'agenda_professional': agenda_professional,
                 'agenda_is_mine': agenda_professional is not None and agenda_professional == own_professional,

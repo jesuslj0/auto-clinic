@@ -266,3 +266,56 @@ class TestSelectorDeProfesional:
         other.save()
         html = client.get(reverse('core:dashboard')).content.decode()
         assert 'id="agenda-profesional"' not in html
+
+
+class TestHuecosLibresDeLaAgenda:
+    """`mark_free_slots()`: dónde ofrecer «Nueva cita» en la agenda de hoy. Pura."""
+
+    @staticmethod
+    def _at(hour, minute=0):
+        from datetime import datetime
+
+        return timezone.make_aware(datetime(2026, 12, 3, hour, minute))
+
+    def _appt(self, start, end, status='confirmed'):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            scheduled_at=start, status=status, get_end_datetime=lambda: end, is_current=False, is_next=False
+        )
+
+    def _columns(self, items, now):
+        return dashboard.mark_free_slots(dashboard.agenda_by_hour(items, now), items, now)
+
+    def test_hora_vacia_ofrece_su_inicio_y_la_pasada_nada(self):
+        items = [self._appt(self._at(9), self._at(9, 30)), self._appt(self._at(12), self._at(12, 30))]
+        cols = {c['label']: c for c in self._columns(items, self._at(10, 37))}
+        assert cols['09:00']['free_time'] == ''          # ya pasó
+        assert cols['11:00']['free_time'] == '11:00'
+
+    def test_hora_en_curso_ofrece_el_siguiente_multiplo_de_cinco(self):
+        items = [self._appt(self._at(9), self._at(9, 30)), self._appt(self._at(12), self._at(12, 30))]
+        cols = {c['label']: c for c in self._columns(items, self._at(10, 37))}
+        assert cols['10:00']['free_time'] == '10:40'
+
+    def test_hora_con_cita_ofrece_el_hueco_tras_ella(self):
+        items = [self._appt(self._at(9), self._at(9, 30)), self._appt(self._at(12), self._at(12, 30))]
+        cols = {c['label']: c for c in self._columns(items, self._at(8))}
+        assert cols['09:00']['free_time'] == '09:30'
+        assert cols['12:00']['free_time'] == '12:30'
+
+    def test_hora_llena_o_con_hueco_menor_de_quince_minutos_no_ofrece_nada(self):
+        items = [self._appt(self._at(9), self._at(9, 50)), self._appt(self._at(12), self._at(12, 30))]
+        cols = {c['label']: c for c in self._columns(items, self._at(8))}
+        assert cols['09:00']['free_time'] == ''
+
+    def test_cita_larga_cubre_las_horas_siguientes(self):
+        items = [self._appt(self._at(9), self._at(11, 30)), self._appt(self._at(13), self._at(13, 30))]
+        cols = {c['label']: c for c in self._columns(items, self._at(8))}
+        assert cols['10:00']['free_time'] == '' and cols['10:00']['is_covered']
+        assert cols['11:00']['free_time'] == '11:30'
+
+    def test_una_cita_cancelada_no_ocupa(self):
+        items = [self._appt(self._at(9), self._at(10), status='cancelled'), self._appt(self._at(12), self._at(12, 30))]
+        cols = {c['label']: c for c in self._columns(items, self._at(8))}
+        assert cols['09:00']['free_time'] == '09:00'

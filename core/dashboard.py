@@ -356,6 +356,51 @@ def agenda_by_hour(items: list, now: datetime) -> list[dict]:
     return columns
 
 
+#: Un hueco menor que esto no da para una cita: no se ofrece el botón.
+MIN_FREE_GAP = timedelta(minutes=15)
+
+
+def mark_free_slots(columns: list[dict], items: list, now: datetime) -> list[dict]:
+    """Añade a cada columna de `agenda_by_hour()` el primer hueco libre de esa hora.
+
+    `free_time` («HH:MM», hora local) es el primer minuto de la hora, ni pasado ni
+    cubierto por una cita activa, desde el que quedan al menos `MIN_FREE_GAP`
+    hasta el final de la hora; vacío si no hay. `is_covered` marca la hora sin citas
+    que empiezan en ella pero tomada por una anterior más larga. Las citas cuentan
+    por su duración, no solo por la hora en que empiezan, y todas a la vez: con
+    «todos los profesionales» un hueco es una hora en la que nadie tiene cita (la
+    pantalla de alta valida después la disponibilidad real de quien se elija).
+    """
+    busy = sorted(
+        (item.scheduled_at, item.get_end_datetime())
+        for item in items
+        if item.status in ACTIVE_STATUSES
+    )
+    for column in columns:
+        hour_start = timezone.localtime(now).replace(hour=column['hour'], minute=0, second=0, microsecond=0)
+        hour_end = hour_start + timedelta(hours=1)
+        cursor = max(hour_start, now)
+        # Empezar en un múltiplo de 5 minutos: «10:37» no es una hora que se ofrezca.
+        rest = (cursor.minute % 5) * 60 + cursor.second + (1 if cursor.microsecond else 0)
+        cursor = cursor.replace(microsecond=0) + timedelta(seconds=(-rest) % 300)
+        covered = False
+        free = None
+        for start, end in busy:
+            if end <= cursor:
+                continue
+            if start >= hour_end:
+                break
+            if start - cursor >= MIN_FREE_GAP:
+                free = cursor
+                break
+            cursor = max(cursor, end)
+        if free is None and hour_end - cursor >= MIN_FREE_GAP:
+            free = cursor
+        column['free_time'] = timezone.localtime(free).strftime('%H:%M') if free else ''
+        column['is_covered'] = not column['items'] and any(s < hour_end and e > hour_start for s, e in busy)
+    return columns
+
+
 def clinic_professionals(user):
     """Profesionales que `user` puede ver, para el selector de la agenda."""
     return list(scope_to_clinic(Professional.objects.select_related('user'), user))

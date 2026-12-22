@@ -46,7 +46,7 @@ mira y se están viendo las de todo el equipo.
         {# En móvil, título y recuento en la misma línea (por la base del texto); desde tablet, uno bajo otro. #}
         <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 sm:block">
             <h3 class="text-base font-semibold text-content sm:text-lg">Agenda de hoy</h3>
-            <p class="text-sm text-content-subtle sm:mt-0.5">{% if agenda_is_mine %}Tus citas: {{ agenda|length }}{% else %}{{ agenda|length }} cita{{ agenda|length|pluralize }}{% if agenda_professional %} de este profesional{% else %} de todo el equipo{% endif %}{% endif %}</p>
+            <p class="text-sm text-content-subtle sm:mt-0.5">{{ agenda|length }} cita{{ agenda|length|pluralize }}{% if not agenda_is_mine %}{% if agenda_professional %} de este profesional{% else %} de todo el equipo{% endif %}{% endif %}</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             {% if agenda_professionals|length > 1 %}
@@ -162,8 +162,24 @@ mira y se están viendo las de todo el equipo.
                 {% endif %}
             </article>
             {% empty %}
-            <div class="flex h-16 items-center justify-center rounded-2xl border border-dashed border-line text-xs text-content-faint">Libre</div>
+            {% if col.free_time %}
+            <a href="{% url 'appointments:create' %}?date={{ today|date:'Y-m-d' }}&amp;time={{ col.free_time }}{% if agenda_professional %}&amp;professional={{ agenda_professional }}{% endif %}"
+               class="flex h-16 items-center justify-center gap-1.5 rounded-2xl border border-dashed border-line text-xs font-medium text-content-subtle transition hover:border-brand-line hover:bg-brand-soft hover:text-brand-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+                Nueva cita · {{ col.free_time }}
+            </a>
+            {% else %}
+            <div class="flex h-16 items-center justify-center rounded-2xl border border-dashed border-line text-xs text-content-faint">{% if col.is_covered %}Ocupado{% else %}Libre{% endif %}</div>
+            {% endif %}
             {% endfor %}
+            {% if col.items and col.free_time %}
+            {# Hora con citas pero con hueco: un acceso más discreto, bajo las tarjetas. #}
+            <a href="{% url 'appointments:create' %}?date={{ today|date:'Y-m-d' }}&amp;time={{ col.free_time }}{% if agenda_professional %}&amp;professional={{ agenda_professional }}{% endif %}"
+               class="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-line px-2 py-1.5 text-xs font-medium text-content-subtle transition hover:border-brand-line hover:bg-brand-soft hover:text-brand-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+                Hueco · {{ col.free_time }}
+            </a>
+            {% endif %}
         </div>
         {% endfor %}
     </div>
@@ -172,6 +188,7 @@ mira y se están viendo las de todo el equipo.
     <div class="px-6 pb-10 pt-4 text-center">
         <p class="text-base font-medium text-content">{% if agenda_is_mine %}No tienes citas hoy.{% elif agenda_professional %}Este profesional no tiene citas hoy.{% else %}Todavía no hay citas programadas hoy.{% endif %}</p>
         <p class="mt-2 text-sm text-content-subtle">El calendario está abierto para nuevas reservas.</p>
+        <a href="{% url 'appointments:create' %}?date={{ today|date:'Y-m-d' }}{% if agenda_professional %}&amp;professional={{ agenda_professional }}{% endif %}" class="btn-primary mt-4 inline-flex">Nueva cita</a>
     </div>
     {% endif %}
 </section>
