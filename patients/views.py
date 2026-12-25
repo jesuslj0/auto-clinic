@@ -1802,7 +1802,7 @@ class PatientStartConversationView(LoginRequiredMixin, View):
         if session is not None:
             return redirect('agent:chat-thread', session_id=session.id)
         try:
-            session, _ = start_conversation(patient)
+            session, _ = start_conversation(patient, user=request.user)
         except ValueError as exc:
             messages.error(request, str(exc))
         except WhatsAppError as exc:

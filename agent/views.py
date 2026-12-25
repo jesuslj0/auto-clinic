@@ -9,8 +9,8 @@ from django.contrib import messages as django_messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
 from django.db.models import Case, Exists, F, IntegerField, OuterRef, Q, When
-from django.http import HttpResponse, JsonResponse, HttpResponseBadRequest, HttpResponseRedirect
-from django.shortcuts import get_object_or_404, redirect
+from django.http import Http404, HttpResponse, JsonResponse, HttpResponseBadRequest, HttpResponseRedirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -24,6 +24,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from agent.filters import ConversationSessionFilter
+from agent.conversation_starts import quota_for, set_opted_out
+from agent.forms import ConversationStartForm
 from agent.handoff import clear_handoff_fields, request_human_handoff
 from patients.services import booking_context as patient_booking_context
 from agent.media import MediaAlreadyAttached, attach_media, log_media_view, signed_media_url
@@ -45,6 +47,15 @@ from agent.serializers import (
     PlatformWorkflowErrorSerializer,
     WorkflowErrorSerializer,
 )
+from agent.outreach import (
+    clinic_start_blocker,
+    send_thread_template,
+    start_contact_conversation,
+    start_conversation,
+    start_preview,
+    thread_start_blocker,
+)
+from agent.replies import reply_context
 from agent.realtime import broadcast_clinic, broadcast_session, clinic_handoff_total, clinic_unread_total
 from agent.services import (
     apply_delivery_status,
@@ -52,12 +63,12 @@ from agent.services import (
     mark_session_read,
     send_staff_media,
     send_staff_message,
-    send_staff_template,
     sendable_templates,
     signal_staff_typing,
 )
 from agent.whatsapp import WhatsAppError
 from core.authentication import ClinicAgent
+from patients.models import Patient
 from patients.services import normalize_phone_safe
 from core.mixins import ExportMixin
 from core.permissions import IsAgentClinicKey, IsAgentErrorsKey, IsClinicAdminOrReadOnly, IsStaffOrAdmin
@@ -309,6 +320,7 @@ class ConversationSessionViewSet(ExportMixin, viewsets.ModelViewSet):
                 'agent_paused': False,
                 'handoff_active': False,
                 'handoff_expires_at': None,
+                'reply_to': None,
                 'history': [],
             })
 
@@ -334,6 +346,9 @@ class ConversationSessionViewSet(ExportMixin, viewsets.ModelViewSet):
             'handoff_expires_at': (
                 session.handoff_expires_at.isoformat() if session.handoff_expires_at else None
             ),
+            # A qué plantilla contesta (recordatorio, inicio de conversación): el agente no
+            # las tiene en su memoria. Ver `agent.replies`.
+            'reply_to': reply_context(session),
             'history': history,
         })
 
@@ -470,6 +485,7 @@ def inbox_sessions(user, *, query='', only_unread=False):
             Q(phone__icontains=query)
             | Q(patient__first_name__icontains=query)
             | Q(patient__last_name__icontains=query)
+            | Q(contact_name__icontains=query)
             | Q(last_message_preview__icontains=query)
         )
     if only_unread:
@@ -566,6 +582,7 @@ class ChatInboxView(LoginRequiredMixin, TemplateView):
         context.update(
             {
                 'send_templates': sendable_templates(active_session),
+                'start_blocker': thread_start_blocker(active_session),
                 'sessions': sessions,
                 'active_session': active_session,
                 'chat_messages': messages_page,
@@ -814,8 +831,9 @@ class ChatSendTemplateView(ChatSessionActionMixin, View):
             django_messages.error(request, 'Elige una plantilla para enviar.')
         else:
             try:
-                send_staff_template(
-                    session=session, template=template, params=request.POST.getlist('params')
+                send_thread_template(
+                    session=session, template=template, params=request.POST.getlist('params'),
+                    user=request.user,
                 )
             except (WhatsAppError, ValueError) as exc:
                 django_messages.error(request, str(exc))
@@ -825,6 +843,88 @@ class ChatSendTemplateView(ChatSessionActionMixin, View):
                     'Plantilla enviada. Cuando el paciente responda podrás escribirle con normalidad.',
                 )
 
+        return redirect('agent:chat-thread', session_id=session.id)
+
+
+class ChatOptOutView(ChatSessionActionMixin, View):
+    """Apunta que alguien SIN ficha no quiere plantillas (o que ya sí). Con ficha se marca en ella."""
+
+    http_method_names = ['post']
+
+    def post(self, request, session_id):
+        session = self.get_session(session_id)
+        value = request.POST.get('opted_out')
+        if session.patient_id or value not in ('0', '1'):
+            return HttpResponseBadRequest('Petición no válida.')
+        set_opted_out(session, value == '1')
+        django_messages.success(
+            request,
+            'Apuntado: no se le enviarán más plantillas.' if value == '1'
+            else 'Apuntado: ya se le pueden enviar plantillas.',
+        )
+        return redirect('agent:chat-thread', session_id=session.id)
+
+
+class ChatNewView(LoginRequiredMixin, View):
+    """Inicia una conversación por teléfono, con la plantilla de «inicio de conversación».
+
+    Pensada para quien ya trataba con la clínica y no tiene ficha. Si el teléfono es de un
+    paciente se usa su ficha (y sus preferencias), y si ya había escrito se va a su hilo sin
+    gastar un envío.
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and request.user.clinic_id is None:
+            raise Http404
+        return super().dispatch(request, *args, **kwargs)
+
+    def _page(self, form, status=200):
+        clinic = self.request.user.clinic
+        return render(self.request, 'agent/chat_new.html', {
+            'form': form,
+            'quota': quota_for(clinic),
+            'blocker': clinic_start_blocker(clinic),
+            'preview': start_preview(clinic),
+            'section': 'chats',
+        }, status=status)
+
+    def get(self, request):
+        return self._page(ConversationStartForm())
+
+    def post(self, request):
+        form = ConversationStartForm(request.POST)
+        if not form.is_valid():
+            return self._page(form)
+        clinic = request.user.clinic
+        data = form.cleaned_data
+
+        session = ConversationSession.objects.filter(
+            clinic=clinic, phone=data['phone'], is_test=False, last_interaction__isnull=False
+        ).first()
+        if session is not None:
+            django_messages.info(request, 'Esta persona ya había escrito: aquí tienes su conversación.')
+            return redirect('agent:chat-thread', session_id=session.id)
+
+        patient = Patient.objects.filter(clinic=clinic, phone=data['phone']).first()
+        try:
+            if patient is not None and patient.is_archived:
+                raise ValueError('Ese teléfono es de una ficha archivada: no se le puede enviar nada.')
+            if patient is not None:
+                session, _ = start_conversation(patient, user=request.user)
+            else:
+                session, _ = start_contact_conversation(
+                    clinic=clinic, phone=data['phone'], first_name=data['first_name'],
+                    last_name=data['last_name'], origin=data['origin'], user=request.user,
+                )
+        except ValueError as exc:
+            form.add_error(None, str(exc))
+            return self._page(form)
+        except WhatsAppError as exc:
+            form.add_error(None, f'WhatsApp no ha aceptado el mensaje: {exc}')
+            return self._page(form)
+        django_messages.success(
+            request, 'Plantilla enviada. Cuando te responda podrás escribirle con normalidad.'
+        )
         return redirect('agent:chat-thread', session_id=session.id)
 
 

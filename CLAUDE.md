@@ -376,7 +376,7 @@ Panel map (namespace in brackets):
 | `/pacientes/` (`patients`) | `crear/`, `<id>/` + tabs `historia/` (+ `episodios/…`, `visitas/…` incl. `visitas/nueva/`, `notas/…`), `documentos/` (anamnesis + consentimientos in one tab; the old `anamnesis/` and `consentimientos/` routes return the same tab), `alertas/` (+ `nueva/`, `<id>/editar|desactivar|reactivar/`), `lesiones/`, `consentimientos/firmar/`, `enviar-ficha/`, `enlaces-ficha/<id>/anular/`, `procedimientos/`, `editar/`, `foto/` |
 | `/servicios/` (`services`) | `crear/`, `<pk>/editar/`, `<pk>/eliminar/` |
 | `/conocimiento/` (`knowledge`) | `crear/`, `<uuid>/editar/`, `<uuid>/eliminar/` |
-| `/chats/` (`agent`) | `agente/`, `lista/`, `adjuntos/<uuid>/`, `<uuid>/` (`mensajes/`, `enviar/`, `escribiendo/`, `modo/`) |
+| `/chats/` (`agent`) | `agente/`, `lista/`, `nueva/`, `adjuntos/<uuid>/`, `<uuid>/` (`mensajes/`, `enviar/`, `plantilla/`, `plantillas-no/`, `escribiendo/`, `modo/`) |
 | `/agente/` (`agent_settings`, admins only) | test chat at the root («Chat»), `probar/enviar/`, `personalidad/`, `plantillas/` (+ `nueva/`, `sincronizar/`, `<pk>/` with `enviar/`, `duplicar/`, `eliminar/`), `configuracion/` (Meta credentials + webhook, two forms told apart by a hidden `form` field) — views in `agent/settings_views.py` and `agent/template_views.py` |
 | `/notificaciones/` (`notifications`) | `` (listado), `contador/`, `recientes/`, `leer-todas/`, `preferencias/` (redirige a `cuenta/notificaciones/`), `push/suscribir/`, `push/baja/`, `<id>/abrir|leer|descartar/`; además `/sw.js` y `/manifest.webmanifest` en la raíz |
 | `/facturacion/` (`billing`) | `nueva/`, `pendientes/`, `<pk>/` (`emitir/`, `anular/`, `rectificar/`, `cobrar/`, `cobros/<id>/devolver/`, `procedimientos/`, `lineas/` (+ `<id>/quitar/`), `emisor/`, `eliminar/`), `datos-fiscales/` (+ `nuevo/`, `<id>/`, `<id>/por-defecto/`; admins), `productos/` (+ `nuevo/`, `<id>/`, `<id>/eliminar/`), `<pk>/pdf/`, `<pk>/enviar/`, `<pk>/enlaces/<id>/anular/`, `desde-visita/<id>/`, `desde-cita/<uuid>/`, `libro/` (+ `csv/`) |
@@ -671,6 +671,46 @@ patient file, `patients:start-conversation`, only when the patient never wrote; 
 sends as `staff`) and `send_invoice_template()` (the invoice «Enviar por WhatsApp (plantilla)» button, only when the
 window is closed or there is no thread; with the window open the free text still goes). A missing datum sends
 nothing. Both are paid sends. Tests: `tests/agent/test_outreach_templates.py`.
+
+**Iniciar conversación con quien nunca ha escrito (`agent/conversation_starts.py`).** Con o sin ficha: misma plantilla
+(`conversation_start`) y **mismo cupo**. «Nueva conversación» en Chats (`/chats/nueva/`, staff y admins) pide nombre,
+teléfono, origen (`ConversationStart.CONTACT_ORIGINS`: ya hablaba, llamó, dejó sus datos; **sin «otro» a propósito**) y
+confirmar que acepta. No es para captación: ni importación de listas ni envío masivo. Reglas:
+
+- **Cupo por clínica**: `Clinic.conversation_start_monthly_limit` (100) y `_daily_limit` (25), en la zona de la clínica; solo
+  se cambian en el admin de Django. El diario protege los recordatorios: Meta limita los destinatarios cada 24 h.
+  Se reserva con la clínica bloqueada (`deliver_start`). Lo `failed` no cuenta. Recordatorios, avisos,
+  factura y cuestionario **no** gastan cupo.
+- **El selector de plantillas del chat no lo esquiva**: si la persona nunca ha escrito (`last_interaction` vacío),
+  `send_thread_template()` va contra el cupo. Si ya escribió, es seguir un hilo y no cuenta.
+- **Una por persona** cada 90 días mientras no conteste (`RETRY_AFTER`).
+- **Teléfono de un paciente → su ficha y sus preferencias**; archivado, nada; si ya había escrito se abre su hilo sin gastar.
+  Un contacto sin ficha no crea paciente: solo `ConversationSession.contact_name`.
+- **Baja**: un «NO» que conteste a esa plantilla (`is_opt_out_reply`: lo último del hilo tiene que ser ella; un «no» a un
+  recordatorio no lo es) o el botón del chat. Con ficha, `whatsapp_messages_enabled`; sin ella,
+  `ConversationSession.templates_opted_out_at`, que pasa a la ficha al vincularla. Mirar siempre `session.templates_opted_out`.
+- `ConversationStart` (contador y justificante) está auditado, se exporta y caduca con la purga del hilo. Nombre y baja del
+  contacto van fuera de la API del agente. Tests: `tests/agent/test_conversation_starts.py`.
+- **Coexistence** (mismo número en la app de WhatsApp Business y en la API) no está construido. Al hacerlo: lo escrito
+  desde la app llega por otro webhook (`smb_message_echoes`) y el historial importado no abre la ventana de 24 h, así que
+  no debe rellenar `last_interaction` como si fuera un mensaje nuevo; decidir entonces si ese historial exime del cupo.
+
+**A qué contesta el paciente (`agent/replies.py`).** Las plantillas las manda Django y el agente de n8n no las tiene en su
+memoria, así que un «sí» suelto no le dice nada. `GET /api/agent/sessions/should-reply/` devuelve `reply_to`: `kind`
+(`reminder_24h` | `conversation_start` | vacío), `direct` (contesta a la plantilla misma), `answer` (`yes`/`no` solo si es
+inequívoco), `appointments` (varias = preguntar cuál) y `opted_out`. Reglas:
+
+- **SÍ exacto justo detrás de UN recordatorio** → `record_message` lo confirma (`confirm_from_reply`), también con el agente
+  en pausa. «Vale», un 👍 o dos recordatorios seguidos no se adivinan: los aclara el agente.
+- **NO a un recordatorio nunca cancela solo**: el agente pregunta si cancela o cambia de día, y el personal recibe el aviso
+  `Kind.REMINDER_DECLINED` por si no vuelve a contestar. **NO a un inicio de
+  conversación** → baja, y no se le insiste.
+- La cita sale del recordatorio (`raw.appointment_id`), no de buscar por teléfono: valen las citas sin ficha, las de un
+  familiar y las reagendadas; una movida o cancelada después ya no.
+- Mensajes seguidos en menos de un minuto («sí», «gracias») cuentan como una respuesta: manda el primero.
+- **n8n** (`Preparar Contexto Agente`) convierte `reply_to` en `reply_instructions`, que va en el prompt; si `should-reply` falla
+  usa `Verificar Reminder Pendiente` solo como contexto. Una reacción o un botón llegan como texto. Tests:
+  `tests/agent/test_replies.py`.
 
 **Sending one to a patient.** With the 24 h window closed (`can_send_free_text` false)
 the composer swaps the text box for a template picker (`_composer.html` +

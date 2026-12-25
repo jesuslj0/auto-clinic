@@ -61,7 +61,7 @@ from django.db import connection, transaction
 from django.db.models.signals import post_save
 from django.utils import timezone
 
-from agent.models import ChatMessage, ConversationSession
+from agent.models import ChatMessage, ConversationSession, ConversationStart
 from agent.services import mark_session_read, record_message
 from appointments.models import (
     Appointment,
@@ -1262,6 +1262,7 @@ class Command(BaseCommand):
         clinic = ids['clinic']
         statements = [
             # --- Agente y conocimiento -----------------------------------
+            (f'DELETE FROM {table(ConversationStart)} WHERE clinic_id = %s', [clinic]),
             (f'DELETE FROM {table(ChatMessage)} WHERE clinic_id = %s', [clinic]),
             (f'DELETE FROM {table(ConversationSession)} WHERE clinic_id = %s', [clinic]),
             (f'DELETE FROM {table(ClinicKnowledgeBase)} WHERE clinic_id = %s', [clinic]),

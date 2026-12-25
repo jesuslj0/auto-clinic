@@ -3,8 +3,9 @@ import re
 from django import forms
 from django.utils.text import slugify
 
-from agent.models import AgentProfile, WhatsAppTemplate
+from agent.models import AgentProfile, ConversationStart, WhatsAppTemplate
 from core.models import Clinic
+from patients.services import normalize_phone
 
 
 class MultilineTextField(forms.CharField):
@@ -199,3 +200,33 @@ class WhatsAppTemplateForm(forms.ModelForm):
         if commit:
             template.save()
         return template
+
+
+class ConversationStartForm(forms.Form):
+    """A quién se inicia conversación, sin ficha de por medio. No valida cupos: eso es del servicio."""
+
+    first_name = forms.CharField(label='Nombre', max_length=80)
+    last_name = forms.CharField(label='Apellidos', max_length=79, required=False)
+    phone = forms.CharField(label='Teléfono', max_length=30)
+    origin = forms.ChoiceField(
+        label='¿De qué conoce a la clínica?',
+        choices=[(o.value, o.label) for o in ConversationStart.CONTACT_ORIGINS],
+        widget=forms.RadioSelect,
+        error_messages={'required': 'Indica de qué conoce a la clínica.'},
+    )
+    accepted = forms.BooleanField(
+        label='Esta persona espera o acepta que la clínica le escriba por WhatsApp.',
+        error_messages={'required': 'Sin su aceptación no se le puede escribir.'},
+    )
+
+    def clean_first_name(self):
+        return ' '.join(self.cleaned_data['first_name'].split())
+
+    def clean_last_name(self):
+        return ' '.join(self.cleaned_data['last_name'].split())
+
+    def clean_phone(self):
+        try:
+            return normalize_phone(self.cleaned_data['phone'])
+        except ValueError as exc:
+            raise forms.ValidationError('Ese teléfono no es válido.') from exc

@@ -41,6 +41,7 @@ class Notification(models.Model):
         APPOINTMENT_PENDING = 'appointment_pending', 'Cita pendiente'
         APPOINTMENT_RESCHEDULED = 'appointment_rescheduled', 'Cita reagendada'
         APPOINTMENT_CANCELLED = 'appointment_cancelled', 'Cita cancelada'
+        REMINDER_DECLINED = 'reminder_declined', 'Respuesta «no» a un recordatorio'
         CHAT_MESSAGE = 'chat_message', 'Mensaje nuevo'
         CHAT_NEW = 'chat_new', 'Conversación nueva'
         MESSAGE_FAILED = 'message_failed', 'Mensaje no entregado'

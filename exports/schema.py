@@ -32,6 +32,7 @@ from agent.models import (
     ChatAttachment,
     ChatMessage,
     ConversationSession,
+    ConversationStart,
     WhatsAppTemplate,
 )
 from appointments.models import (
@@ -332,6 +333,12 @@ def _messages(scope):
             session__patient_id=scope.patient.pk, session__is_test=False
         )
     return ChatMessage.objects.filter(clinic_id=scope.clinic.pk, session__is_test=False)
+
+
+def _conversation_starts(scope):
+    if scope.patient is not None:
+        return ConversationStart.objects.filter(session__patient_id=scope.patient.pk)
+    return ConversationStart.objects.filter(clinic_id=scope.clinic.pk)
 
 
 def _chat_attachments(scope):
@@ -671,6 +678,7 @@ ENTITIES: tuple[Entity, ...] = (
         fields=(
             'id', 'phone', 'patient_id', 'guardian_id', 'last_interaction', 'last_message_at',
             'last_message_preview', 'last_staff_message_at', 'updated_at',
+            'contact_name', 'templates_opted_out_at',
         ),
         clinic_only=('clinic_id',),
         excluded={
@@ -702,6 +710,13 @@ ENTITIES: tuple[Entity, ...] = (
         queryset=_messages,
     ),
     Entity(
+        name='conversation_starts',
+        model=ConversationStart,
+        fields=('id', 'session_id', 'message_id', 'origin', 'created_at'),
+        clinic_only=('clinic_id', 'sent_by_id'),
+        queryset=_conversation_starts,
+    ),
+    Entity(
         name='chat_attachments',
         model=ChatAttachment,
         fields=(
@@ -721,7 +736,8 @@ ENTITIES: tuple[Entity, ...] = (
             'postal_code', 'country', 'timezone', 'hold_ttl_minutes', 'min_booking_notice_minutes',
             'description', 'logo_url', 'logo', 'whatsapp_phone_number_id',
             'whatsapp_business_account_id', 'agent_enabled', 'agent_handoff_timeout_seconds',
-            'conversation_retention_months', 'api_type', 'api_url', 'calendly_link',
+            'conversation_retention_months', 'conversation_start_monthly_limit',
+            'conversation_start_daily_limit', 'api_type', 'api_url', 'calendly_link',
             'calendly_event_type_uuid', 'google_calendar_id', 'test_patient_id',
         ),
         excluded={

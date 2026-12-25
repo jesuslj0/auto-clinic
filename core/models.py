@@ -194,6 +194,18 @@ class Clinic(models.Model):
         help_text="Meses que se conserva el histórico de conversaciones antes de purgarse. 0 = sin límite.",
     )
 
+    # Cupo de plantillas que abren conversación con quien nunca ha escrito
+    # (`agent.conversation_starts`). Son de pago y Meta vigila el envío en frío: lo
+    # cambia la plataforma desde el admin, no está en el formulario de la clínica.
+    conversation_start_monthly_limit = models.PositiveIntegerField(
+        default=100,
+        help_text="Conversaciones de WhatsApp que la clínica puede iniciar al mes. 0 = ninguna.",
+    )
+    conversation_start_daily_limit = models.PositiveIntegerField(
+        default=25,
+        help_text="Máximo de conversaciones iniciadas al día. 0 = ninguna.",
+    )
+
     # Integración de calendario
     api_type = models.CharField(
         max_length=20,

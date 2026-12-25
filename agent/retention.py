@@ -37,6 +37,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from agent.conversation_starts import RETRY_AFTER
 from agent.models import AgentMemory, ChatAttachment, ChatMessage, ConversationSession
 from audit.context import ORIGIN_COMMAND, audit_context
 from audit.models import ChangeLog
@@ -140,6 +141,10 @@ def _purge_session(session_id, cutoff, report: ClinicReport, *, dry_run: bool) -
         if dry_run:
             return
 
+        # El justificante de cada inicio caduca con el hilo, salvo mientras aún impida
+        # volver a escribir a esa persona. Antes que los mensajes, a los que apunta.
+        for start in session.starts.filter(created_at__lt=min(cutoff, timezone.now() - RETRY_AFTER)):
+            start.delete()
         for message in messages:
             message.delete()
         memories.delete()
@@ -147,6 +152,7 @@ def _purge_session(session_id, cutoff, report: ClinicReport, *, dry_run: bool) -
         # así que el `update` en bloque no se salta nada que se auditara.
         ConversationSession.objects.filter(pk=session.pk).update(
             last_message_preview='', unread_count=0, session_data={}, appointment_context={},
+            contact_name='',
         )
         # Tras confirmar: si la transacción se revierte, los audios siguen en su sitio.
         transaction.on_commit(lambda: _delete_objects(keys))

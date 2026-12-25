@@ -77,7 +77,9 @@ class ConversationSessionSerializer(ClinicScopedSerializerMixin, serializers.Mod
 
     class Meta:
         model = ConversationSession
-        fields = '__all__'
+        # Lo que apunta el personal sobre alguien sin ficha: el agente no lo necesita,
+        # igual que no ve las preferencias de WhatsApp del paciente.
+        exclude = ('contact_name', 'templates_opted_out_at')
         read_only_fields = (
             'id',
             'updated_at',

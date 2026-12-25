@@ -181,6 +181,25 @@ class ConversationSession(models.Model):
         help_text="Profesional con el que el paciente pidió hablar, si nombró a alguien.",
     )
 
+    contact_name = models.CharField(
+        max_length=160,
+        blank=True,
+        help_text="Nombre que apuntó el personal al iniciar la conversación con alguien sin ficha.",
+    )
+    templates_opted_out_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Desde cuándo un contacto SIN ficha no quiere plantillas. Con ficha manda "
+                  "`Patient.whatsapp_messages_enabled`: al vincularla se traslada allí.",
+    )
+
+    @property
+    def templates_opted_out(self):
+        """Si la persona de este hilo ha dicho que no quiere mensajes por plantilla."""
+        if self.patient is not None:
+            return not self.patient.whatsapp_messages_enabled
+        return self.templates_opted_out_at is not None
+
     @property
     def has_pending_handoff(self):
         return self.handoff_requested_at is not None
@@ -565,6 +584,48 @@ class AgentProfile(models.Model):
             return clinic.agent_profile
         except cls.DoesNotExist:
             return cls(clinic=clinic)
+
+
+class ConversationStart(models.Model):
+    """Una plantilla enviada para abrir conversación con quien nunca había escrito.
+
+    Es el contador del cupo y el justificante de por qué se escribió a esa persona
+    (`agent.conversation_starts`). Se borra con la purga de conversaciones.
+    """
+
+    class Origin(models.TextChoices):
+        PATIENT = 'patient', 'Paciente con ficha'
+        KNOWN = 'known', 'Ya hablaba con la clínica por WhatsApp'
+        CALLED = 'called', 'Llamó o vino a la clínica'
+        LEFT_DETAILS = 'left_details', 'Dejó sus datos para que le escribamos'
+        THREAD = 'thread', 'Desde un chat en el que aún no había escrito'
+
+    #: Los que elige el personal para alguien sin ficha. No hay «otro» a propósito:
+    #: quien no encaja aquí no ha pedido que se le escriba.
+    CONTACT_ORIGINS = (Origin.KNOWN, Origin.CALLED, Origin.LEFT_DETAILS)
+
+    clinic = models.ForeignKey(
+        Clinic, on_delete=models.CASCADE, related_name='conversation_starts', db_column='clinic_id'
+    )
+    session = models.ForeignKey(ConversationSession, on_delete=models.CASCADE, related_name='starts')
+    message = models.OneToOneField(
+        ChatMessage, on_delete=models.SET_NULL, null=True, blank=True, related_name='conversation_start'
+    )
+    origin = models.CharField('origen del contacto', max_length=20, choices=Origin.choices)
+    sent_by = models.ForeignKey(
+        'core.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='+'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'agent_conversation_start'
+        verbose_name = 'inicio de conversación'
+        verbose_name_plural = 'inicios de conversación'
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['clinic', '-created_at'], name='idx_conv_start_clinic')]
+
+    def __str__(self):
+        return f'Inicio de conversación {self.created_at:%Y-%m-%d %H:%M}'
 
 
 class WhatsAppTemplate(models.Model):

@@ -15,8 +15,10 @@ from django.utils import timezone
 
 from agent.models import ChatAttachment, ChatMessage, ConversationSession, WhatsAppTemplate
 from agent.realtime import broadcast_message, broadcast_session
+from agent.conversation_starts import is_opt_out_reply, set_opted_out
 from agent.files import is_chat_audio
 from agent.handoff import clear_handoff_fields
+from agent.replies import register_reply
 from agent.whatsapp import WhatsAppError, send_media, send_template, send_text, send_typing, upload_media
 from patients.models import Guardian, Patient
 from patients.services import normalize_phone_safe
@@ -103,7 +105,15 @@ def get_or_create_session(clinic, phone: str, *, is_test: bool = False) -> Conve
         patient = Patient.objects.filter(clinic=clinic, phone=normalized).first()
         if patient is not None:
             session.patient = patient
-            session.save(update_fields=['patient'])
+            fields = ['patient']
+            if session.templates_opted_out_at is not None:
+                # Dijo que no antes de tener ficha: desde ahora manda la ficha.
+                session.templates_opted_out_at = None
+                fields.append('templates_opted_out_at')
+                if patient.whatsapp_messages_enabled:
+                    patient.whatsapp_messages_enabled = False
+                    patient.save(update_fields=['whatsapp_messages_enabled', 'updated_at'])
+            session.save(update_fields=fields)
         elif session.guardian_id is None:
             # Sin ficha con ese teléfono: puede ser el de un contacto responsable.
             guardian = Guardian.objects.filter(clinic=clinic, phone=normalized).first()
@@ -205,6 +215,11 @@ def record_message(
     broadcast_message(message)
     broadcast_session(session)
     if direction == ChatMessage.Direction.INBOUND and not session.is_test:
+        if is_opt_out_reply(session, message):
+            set_opted_out(session, True)
+        else:
+            register_reply(session, message)
+    if direction == ChatMessage.Direction.INBOUND and not session.is_test:
         _notify_inbound(clinic, session, new=session_is_new)
     return message
 
@@ -235,6 +250,8 @@ def session_display_name(session) -> str:
         return str(session.patient)
     if session.guardian_id:
         return f'{session.guardian.first_name} {session.guardian.last_name}'.strip() or session.phone
+    if session.contact_name:
+        return session.contact_name
     # Sin ficha ni contacto: el número es lo único que identifica el hilo; sin el «+34».
     from patients.templatetags.patient_extras import local_phone
     return local_phone(session.phone) or 'Un contacto'
@@ -351,6 +368,9 @@ TEMPLATE_PARAM_MAX_LENGTH = 200
 TEMPLATES_OPTED_OUT = (
     'El paciente no quiere recibir mensajes por plantilla de WhatsApp (se cambia en su ficha).'
 )
+CONTACT_OPTED_OUT = (
+    'Esta persona no quiere recibir mensajes por plantilla de WhatsApp (se cambia en su chat).'
+)
 
 
 def _send_template(*, session, template, params, sender, extra_raw=None) -> ChatMessage:
@@ -429,7 +449,9 @@ def record_unsent_template(
     )
 
 
-def send_staff_template(*, session: ConversationSession, template: WhatsAppTemplate, params=()) -> ChatMessage:
+def send_staff_template(
+    *, session: ConversationSession, template: WhatsAppTemplate, params=(), extra_raw=None
+) -> ChatMessage:
     """Envía una plantilla aprobada al paciente y la deja en el hilo.
 
     Es la única vía con la ventana de 24 h cerrada. Mismo criterio que el texto:
@@ -438,10 +460,11 @@ def send_staff_template(*, session: ConversationSession, template: WhatsAppTempl
     como lo lee el paciente, y en `raw` qué plantilla y qué valores fueron.
     Si el paciente del hilo no quiere mensajes por plantilla, no se manda nada.
     """
-    if session.patient is not None and not session.patient.whatsapp_messages_enabled:
-        raise ValueError(TEMPLATES_OPTED_OUT)
+    if session.templates_opted_out:
+        raise ValueError(TEMPLATES_OPTED_OUT if session.patient_id else CONTACT_OPTED_OUT)
     return _send_template(
-        session=session, template=template, params=params, sender=ChatMessage.Sender.STAFF
+        session=session, template=template, params=params, sender=ChatMessage.Sender.STAFF,
+        extra_raw=extra_raw,
     )
 
 
@@ -469,7 +492,7 @@ def sendable_templates(session: ConversationSession | None) -> list[dict]:
     """
     if session is None or session.clinic_id is None or session.can_send_free_text:
         return []
-    if session.patient is not None and not session.patient.whatsapp_messages_enabled:
+    if session.templates_opted_out:
         return []
     templates = session.clinic.whatsapp_templates.filter(status=WhatsAppTemplate.Status.APPROVED)
     return [

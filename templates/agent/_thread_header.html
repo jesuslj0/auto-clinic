@@ -16,6 +16,8 @@ Recibe `session` y `query`.
            class="block truncate text-sm font-semibold text-content transition hover:text-brand-fg hover:underline underline-offset-2">{{ session.patient }}</a>
         {% elif session.guardian %}
         <p class="truncate text-sm font-semibold text-content">{{ session.guardian }} <span class="font-normal text-content-faint">· contacto de {{ session.guardian.links.count }} paciente{{ session.guardian.links.count|pluralize }}</span></p>
+        {% elif session.contact_name %}
+        <p class="truncate text-sm font-semibold text-content">{{ session.contact_name }} <span class="font-normal text-content-faint">· {{ session.phone|local_phone }} · sin ficha</span></p>
         {% else %}
         <p class="truncate text-base font-semibold text-content">{% with tel=session.phone|phone_parts %}{% if tel.prefix %}<span class="font-medium text-content-muted">{{ tel.prefix }}</span> {% endif %}<span class="font-semibold tracking-wide text-content">{{ tel.number }}</span>{% endwith %}</p>
         {% endif %}

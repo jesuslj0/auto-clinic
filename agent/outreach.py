@@ -11,8 +11,16 @@ del personal en vez de contestar encima.
 """
 import logging
 
-from agent.models import ChatMessage, WhatsAppTemplate
-from agent.services import TEMPLATES_OPTED_OUT, get_or_create_session, send_staff_template
+from types import SimpleNamespace
+
+from agent.conversation_starts import deliver_start, needs_quota, start_problem
+from agent.models import ChatMessage, ConversationSession, ConversationStart, WhatsAppTemplate
+from agent.services import (
+    CONTACT_OPTED_OUT,
+    TEMPLATES_OPTED_OUT,
+    get_or_create_session,
+    send_staff_template,
+)
 from agent.template_fields import Context, MissingTemplateField, resolve_values
 
 logger = logging.getLogger(__name__)
@@ -39,6 +47,11 @@ def conversation_start_blocker(patient) -> str:
         return 'Este paciente no tiene teléfono.'
     if not patient.whatsapp_messages_enabled:
         return TEMPLATES_OPTED_OUT
+    return clinic_start_blocker(clinic)
+
+
+def clinic_start_blocker(clinic) -> str:
+    """Lo que impide a la clínica iniciar cualquier conversación (conexión, plantilla, cupo), o ''."""
     if not has_whatsapp(clinic):
         return 'La clínica no tiene WhatsApp conectado.'
     if active_template(clinic, Purpose.CONVERSATION_START) is None:
@@ -46,10 +59,33 @@ def conversation_start_blocker(patient) -> str:
             'La clínica no tiene activa una plantilla de «inicio de conversación» '
             '(Agente → Plantillas → «Usar como inicio de conversación»).'
         )
-    return ''
+    return start_problem(clinic)
 
 
-def start_conversation(patient) -> tuple:
+def _start_values(clinic, template, person) -> list:
+    try:
+        return resolve_values(
+            Purpose.CONVERSATION_START, Context(patient=person, clinic=clinic),
+            template.variable_map, template.variables,
+        )
+    except MissingTemplateField as exc:
+        raise ValueError(f'No se envía con un hueco vacío. {exc}') from exc
+
+
+def start_preview(clinic) -> str:
+    """El mensaje que recibiría un contacto, con un nombre de muestra. '' si no hay plantilla o dato."""
+    template = active_template(clinic, Purpose.CONVERSATION_START)
+    if template is None:
+        return ''
+    try:
+        return template.full_text(
+            _start_values(clinic, template, SimpleNamespace(first_name='Ana', last_name='Pérez'))
+        )
+    except ValueError:
+        return ''
+
+
+def start_conversation(patient, *, user=None) -> tuple:
     """Manda la plantilla de inicio de conversación al paciente. Devuelve `(sesión, mensaje)`.
 
     Lanza `ValueError` con una frase para el personal si no se puede, o `WhatsAppError`
@@ -60,20 +96,71 @@ def start_conversation(patient) -> tuple:
         raise ValueError(problem)
     clinic = patient.clinic
     template = active_template(clinic, Purpose.CONVERSATION_START)
-    try:
-        values = resolve_values(
-            Purpose.CONVERSATION_START, Context(patient=patient, clinic=clinic),
-            template.variable_map, template.variables,
-        )
-    except MissingTemplateField as exc:
-        raise ValueError(f'No se envía con un hueco vacío. {exc}') from exc
+    values = _start_values(clinic, template, patient)
 
     session = get_or_create_session(clinic, patient.phone)
     if session.patient_id is None:
         session.patient = patient
         session.save(update_fields=['patient', 'updated_at'])
-    message = send_staff_template(session=session, template=template, params=values)
+    message = deliver_start(
+        session=session, template=template, params=values,
+        origin=ConversationStart.Origin.PATIENT, user=user,
+    )
     return session, message
+
+
+def start_contact_conversation(*, clinic, phone, first_name, last_name='', origin, user=None) -> tuple:
+    """Abre conversación con alguien **sin ficha**. Devuelve `(sesión, mensaje)`.
+
+    `phone` va normalizado y quien llama ya ha descartado que sea de un paciente. No crea
+    ficha: solo el hilo, con el nombre que apuntó el personal. Mismos errores que
+    `start_conversation`.
+    """
+    if origin not in ConversationStart.CONTACT_ORIGINS:
+        raise ValueError('Indica de qué conoce a la clínica.')
+    problem = clinic_start_blocker(clinic)
+    if problem:
+        raise ValueError(problem)
+    existing = ConversationSession.objects.filter(clinic=clinic, phone=phone).first()
+    if existing is not None:
+        if existing.is_test:
+            raise ValueError('Ese teléfono es el del chat de pruebas del agente.')
+        if existing.templates_opted_out:
+            raise ValueError(CONTACT_OPTED_OUT)
+        problem = start_problem(clinic, existing)
+        if problem:
+            raise ValueError(problem)
+
+    template = active_template(clinic, Purpose.CONVERSATION_START)
+    values = _start_values(clinic, template, SimpleNamespace(first_name=first_name, last_name=last_name))
+    session = get_or_create_session(clinic, phone)
+    session.contact_name = f'{first_name} {last_name}'.strip()
+    session.save(update_fields=['contact_name', 'updated_at'])
+    message = deliver_start(
+        session=session, template=template, params=values, origin=origin, user=user,
+    )
+    return session, message
+
+
+def thread_start_blocker(session) -> str:
+    """Por qué el selector de plantillas de este hilo no puede enviar ahora, o ''.
+
+    Solo si la persona nunca ha escrito: entonces cualquier plantilla elegida a mano abre
+    conversación y va contra el cupo. Si ya escribió alguna vez, es seguir un hilo.
+    """
+    if session is None or session.clinic is None or not needs_quota(session):
+        return ''
+    return start_problem(session.clinic, session)
+
+
+def send_thread_template(*, session, template, params, user=None) -> ChatMessage:
+    """La plantilla que el personal elige en el chat, contra el cupo cuando abre conversación."""
+    if needs_quota(session) and session.clinic_id:
+        return deliver_start(
+            session=session, template=template, params=params,
+            origin=ConversationStart.Origin.THREAD, user=user,
+        )
+    return send_staff_template(session=session, template=template, params=params)
 
 
 def send_invoice_template(*, invoice, link, url) -> ChatMessage:

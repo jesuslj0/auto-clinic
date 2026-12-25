@@ -57,8 +57,8 @@ PURPOSE_COPY = {
     Purpose.CONVERSATION_START: {
         'name': 'Inicio de conversación',
         'action': 'Usar como inicio de conversación',
-        'when': 'cuando abres la conversación desde su ficha (solo si nunca ha escrito)',
-        'hint': 'Un saludo breve y una invitación a responder: Meta suele revisarla como marketing.',
+        'when': 'cuando inicias la conversación desde su ficha o desde Chats (solo si nunca ha escrito)',
+        'hint': 'Un saludo, quién eres y «responde NO si prefieres que no te escribamos». Sin ofertas: Meta suele revisarla como marketing.',
         'about': 'su ficha',
     },
     Purpose.FORM_SHARE: {

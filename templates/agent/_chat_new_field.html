@@ -1,0 +1,8 @@
+{% comment %}Campo de texto de «Nueva conversación». Recibe `field`, `type`, `required` y `placeholder`.{% endcomment %}
+<div>
+    <label for="{{ field.id_for_label }}" class="mb-1.5 block text-sm font-medium text-content-muted">{{ field.label }}{% if not required %} <span class="ml-1 font-normal text-content-faint">(opcional)</span>{% endif %}</label>
+    <input type="{{ type }}" name="{{ field.html_name }}" id="{{ field.id_for_label }}" value="{{ field.value|default:'' }}"
+           {% if required %}required{% endif %} {% if placeholder %}placeholder="{{ placeholder }}"{% endif %} maxlength="{{ field.field.max_length }}"
+           class="block w-full rounded-xl border {% if field.errors %}border-danger focus:ring-danger{% else %}border-line-strong focus:ring-brand-500{% endif %} bg-surface px-4 py-2.5 text-sm text-content placeholder-content-faint shadow-sm transition focus:border-transparent focus:outline-none focus:ring-2">
+    {% if field.errors %}<p class="mt-1.5 text-xs text-danger">{{ field.errors|join:", " }}</p>{% endif %}
+</div>

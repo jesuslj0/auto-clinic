@@ -34,6 +34,7 @@ DESCRIPTIONS = {
     'payments': 'Cobros.',
     'conversations': 'Hilos de WhatsApp.',
     'chat_messages': 'Mensajes de WhatsApp.',
+    'conversation_starts': 'Conversaciones de WhatsApp que inició la clínica y origen del contacto.',
     'chat_attachments': 'Fotos y notas de voz de WhatsApp (los ficheros están en `adjuntos/`).',
     'clinic': 'Datos de la clínica (sin credenciales).',
     'users': 'Usuarios de la clínica (sin contraseñas).',

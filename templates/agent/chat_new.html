@@ -1,0 +1,82 @@
+{% extends 'base.html' %}
+
+{% block title %}Nueva conversación · {{ clinic.name|default:"Auto Clinic" }}{% endblock %}
+{% block page_heading %}Nueva conversación{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-5xl">
+    <a href="{% url 'agent:chat-inbox' %}" class="mb-4 inline-flex items-center gap-1 text-sm font-medium text-content-subtle transition hover:text-brand-fg">
+        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
+        Volver a los chats
+    </a>
+
+    <div class="grid gap-6 lg:grid-cols-3 lg:items-start">
+        <div class="rounded-3xl bg-surface shadow-soft ring-1 ring-line lg:col-span-2">
+            <div class="border-b border-line px-4 py-6 sm:px-8">
+                <h2 class="text-lg font-semibold text-content">Escribir primero a alguien</h2>
+                <p class="mt-1 text-sm text-content-subtle">Para quien ya trata con la clínica y aún no ha escrito a este WhatsApp. No crea ninguna ficha.</p>
+            </div>
+
+            <form method="post" class="space-y-6 px-4 py-7 sm:px-8">
+                {% csrf_token %}
+
+                {% if blocker and not form.non_field_errors %}
+                <p role="status" class="rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning ring-1 ring-warning-line">{{ blocker }}</p>
+                {% endif %}
+                {% for error in form.non_field_errors %}
+                <p role="alert" class="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger ring-1 ring-danger-line">{{ error }}</p>
+                {% endfor %}
+
+                <div class="grid gap-6 sm:grid-cols-2">
+                    {% include 'agent/_chat_new_field.html' with field=form.first_name type='text' required=True %}
+                    {% include 'agent/_chat_new_field.html' with field=form.last_name type='text' %}
+                </div>
+                {% include 'agent/_chat_new_field.html' with field=form.phone type='tel' required=True placeholder='600 000 000' %}
+
+                <fieldset>
+                    <legend class="mb-2 text-sm font-medium text-content-muted">{{ form.origin.label }}</legend>
+                    <div class="space-y-2">
+                        {% for value, label in form.origin.field.choices %}
+                        <label class="flex cursor-pointer items-center gap-3 rounded-xl px-4 py-3 text-sm text-content ring-1 ring-line transition hover:bg-muted">
+                            <input type="radio" name="origin" value="{{ value }}" required {% if form.origin.value == value %}checked{% endif %}
+                                   class="border-line-strong text-brand-fg focus:ring-brand-500">
+                            {{ label }}
+                        </label>
+                        {% endfor %}
+                    </div>
+                    {% if form.origin.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.origin.errors|join:", " }}</p>{% endif %}
+                </fieldset>
+
+                <div>
+                    <label class="flex items-start gap-3 text-sm text-content-muted">
+                        <input type="checkbox" name="accepted" required {% if form.accepted.value %}checked{% endif %}
+                               class="mt-0.5 rounded border-line-strong text-brand-fg focus:ring-brand-500">
+                        {{ form.accepted.label }}
+                    </label>
+                    {% if form.accepted.errors %}<p class="mt-1.5 text-xs text-danger">{{ form.accepted.errors|join:", " }}</p>{% endif %}
+                </div>
+
+                <div class="flex justify-end gap-3 border-t border-line pt-6">
+                    <a href="{% url 'agent:chat-inbox' %}" class="btn-secondary">Cancelar</a>
+                    <button type="submit" {% if blocker %}disabled{% endif %} class="btn-primary disabled:cursor-not-allowed disabled:opacity-40">Enviar plantilla</button>
+                </div>
+            </form>
+        </div>
+
+        <aside class="space-y-6">
+            <section class="rounded-3xl bg-surface p-6 shadow-soft ring-1 ring-line">
+                <h2 class="text-sm font-semibold text-content">Conversaciones que puedes iniciar</h2>
+                <p class="mt-2 text-sm text-content-muted"><span class="text-2xl font-semibold text-content">{{ quota.remaining_month }}</span> de {{ quota.monthly_limit }} este mes</p>
+                <p class="mt-1 text-xs text-content-subtle">Hoy quedan {{ quota.remaining_today }} (máximo {{ quota.daily_limit }} al día).</p>
+                <p class="mt-3 text-xs text-content-subtle">Cada una es un mensaje de pago de WhatsApp. El cupo es el mismo para pacientes y para personas sin ficha.</p>
+            </section>
+            {% if preview %}
+            <section class="rounded-3xl bg-surface p-6 shadow-soft ring-1 ring-line">
+                <h2 class="text-sm font-semibold text-content">Así lo recibirá</h2>
+                <p class="mt-3 whitespace-pre-line break-words rounded-xl rounded-tl-sm bg-muted px-3 py-2 text-sm text-content ring-1 ring-line">{{ preview }}</p>
+            </section>
+            {% endif %}
+        </aside>
+    </div>
+</div>
+{% endblock %}

@@ -9,7 +9,13 @@ class AgentConfig(AppConfig):
     def ready(self):
         from audit import registry
 
-        from agent.models import AgentProfile, ChatAttachment, ChatMessage, WhatsAppTemplate
+        from agent.models import (
+            AgentProfile,
+            ChatAttachment,
+            ChatMessage,
+            ConversationStart,
+            WhatsAppTemplate,
+        )
 
         # Con conversaciones reales, el hilo contiene texto de salud de
         # pacientes: se audita como dato clínico. `body` y `raw` son sensibles,
@@ -28,6 +34,11 @@ class AgentConfig(AppConfig):
         registry.register(
             ChatAttachment,
             patient_resolver=lambda attachment: attachment.message.session.patient,
+        )
+        # Justificante de por qué se escribió a alguien que nunca había escrito.
+        registry.register(
+            ConversationStart,
+            patient_resolver=lambda start: start.session.patient,
         )
         # No es dato clínico, pero cambia lo que el bot dice a los pacientes:
         # «¿quién cambió el tono el martes?» tiene que tener respuesta.

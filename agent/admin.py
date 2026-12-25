@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from agent.models import AgentMemory, AgentProfile, ChatMessage, ConversationSession, WhatsAppTemplate, WorkflowError
+from agent.models import AgentMemory, AgentProfile, ChatMessage, ConversationSession, ConversationStart, WhatsAppTemplate, WorkflowError
 
 
 @admin.register(AgentMemory)
@@ -48,3 +48,21 @@ class WhatsAppTemplateAdmin(admin.ModelAdmin):
     list_filter = ('clinic', 'status', 'category')
     search_fields = ('name', 'body', 'meta_template_id')
     readonly_fields = ('created_at', 'updated_at', 'updated_by')
+
+
+@admin.register(ConversationStart)
+class ConversationStartAdmin(admin.ModelAdmin):
+    """Solo lectura: es el contador del cupo y un justificante."""
+
+    list_display = ('created_at', 'clinic', 'session', 'origin', 'sent_by')
+    list_filter = ('clinic', 'origin')
+    date_hierarchy = 'created_at'
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

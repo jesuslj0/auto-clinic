@@ -25,7 +25,7 @@ cliente para no pintar dos veces un mensaje que llega por el socket.
             {% if media %}
             <button type="button" data-media-open
                     data-src="{% url 'agent:chat-media' message.id %}"
-                    data-who="{{ message.session.patient|default:message.session.phone }}"
+                    data-who="{% firstof message.session.patient message.session.contact_name message.session.phone %}"
                     data-when="{{ message.sent_at|default:message.created_at|date:'j M Y · H:i' }}"
                     class="group relative mb-1.5 flex h-40 w-60 max-w-full items-center justify-center overflow-hidden rounded-xl bg-muted-strong ring-1 ring-line transition hover:ring-brand-line focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
                 <span aria-hidden="true" class="absolute -left-6 -top-6 h-28 w-28 rounded-full bg-brand-soft-strong blur-2xl"></span>

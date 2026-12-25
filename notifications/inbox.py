@@ -37,6 +37,8 @@ TEXTS = {
     Kind.APPOINTMENT_PENDING: ('Nueva cita pendiente', 'El agente ha reservado una cita.'),
     Kind.APPOINTMENT_RESCHEDULED: ('Cita reagendada', 'Un paciente ha movido su cita.'),
     Kind.APPOINTMENT_CANCELLED: ('Cita cancelada', 'Se ha cancelado una cita.'),
+    # Aún no ha cancelado nada: el agente le pregunta y la clínica puede llamarle.
+    Kind.REMINDER_DECLINED: ('Respuesta a un recordatorio', 'Un paciente ha respondido que no a un recordatorio.'),
     Kind.CHAT_MESSAGE: ('Mensaje nuevo', 'Tienes mensajes sin leer en un chat.'),
     Kind.CHAT_NEW: ('Conversación nueva', 'Alguien ha escrito por primera vez.'),
     Kind.MESSAGE_FAILED: ('Mensaje no entregado', 'Un mensaje de WhatsApp no ha llegado.'),
