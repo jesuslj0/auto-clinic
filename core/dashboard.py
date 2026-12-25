@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from urllib.parse import urlencode
 
-from django.db.models import Count, Max, Min, Q
+from django.db.models import Case, Count, Max, Min, Q, When
 from django.db.models.functions import Coalesce, TruncDate, TruncWeek
 from django.urls import reverse
 from django.utils import timezone
@@ -479,7 +479,23 @@ def appointments_by_status(appointments, period: str, today: date) -> dict:
         'segments': [segment for segment in segments],
         'bar_segments': [segment for segment in segments if segment['count']],
         'all_url': _list_url(desde=start.isoformat(), hasta=end.isoformat()),
+        **_next_in_line(appointments),
     }
+
+
+def _next_in_line(appointments, limit=2) -> dict:
+    """Las próximas citas sin confirmar o, si no queda ninguna, las próximas a secas.
+
+    No depende del periodo elegido: una cita por confirmar es trabajo por hacer sea
+    de cuando sea. Las que ya pasaron no están: confirmarlas no sirve de nada.
+    """
+    # Una sola consulta: las pendientes primero, y si hay alguna se quedan solas.
+    found = list(
+        appointments.filter(scheduled_at__gte=timezone.now(), status__in=ACTIVE_STATUSES)
+        .order_by(Case(When(status=Status.PENDING, then=0), default=1), 'scheduled_at')[:limit]
+    )
+    pending = [a for a in found if a.status == Status.PENDING]
+    return {'next_are_pending': bool(pending), 'next': pending or found}
 
 
 # ---------------------------------------------------------------------------

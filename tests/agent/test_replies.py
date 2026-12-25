@@ -179,6 +179,8 @@ def test_yes_and_thanks_in_a_row_read_as_one_answer(clinic_a, appointment):
 def test_an_old_answer_is_not_dragged_into_a_later_message(clinic_a, appointment):
     _remind(appointment)
     session = _say(clinic_a, 'no')
-    session.messages.update(created_at=timezone.now() - timedelta(hours=1))
+    # Cada uno a su hora: con la misma, el orden entre recordatorio y respuesta sería al azar.
+    for message in session.messages.all():
+        session.messages.filter(pk=message.pk).update(created_at=message.created_at - timedelta(hours=1))
     context = reply_context(_say(clinic_a, '¿Tenéis parking?'))
     assert not context['direct'] and context['answer'] == ''

@@ -27,6 +27,9 @@ desplaza en horizontal—, ensanchando la página entera más allá de la pantal
 móvil la alejaba para que cupiera). `grid-cols-1` es `minmax(0, 1fr)`: la columna
 nunca pasa del ancho disponible.
 
+Citas y nuevos pacientes van una bajo otra entre `lg` y 1400 px: con el carril al lado
+no caben juntas y los botones de periodo se salían de la tarjeta.
+
 Los datos salen de `core.dashboard` y `billing.metrics`; las plantillas solo
 pintan. La tarjeta de citas se refresca sola por htmx al cambiar de periodo.
 {% endcomment %}
@@ -35,7 +38,7 @@ pintan. La tarjeta de citas se refresca sola por htmx al cambiar de periodo.
         <div class="min-w-0 order-2 lg:order-none lg:col-start-1 lg:row-start-1">
             {% include 'dashboard/_agenda.html' %}
         </div>
-        <div class="grid min-w-0 order-3 gap-4 md:grid-cols-2 lg:order-none lg:col-start-1 lg:row-start-2">
+        <div class="grid min-w-0 order-3 gap-4 md:grid-cols-2 lg:order-none lg:grid-cols-1 min-[1400px]:grid-cols-2 lg:col-start-1 lg:row-start-2">
             {% include 'dashboard/_appointments_status.html' %}
             {% include 'dashboard/_new_patients.html' %}
         </div>
